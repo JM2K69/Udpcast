@@ -1,0 +1,14 @@
+--- udpcast/threads.h	2026-11-30 20:44:37.556672140 +0100
++++ build/threads.h	2026-11-30 20:45:13.323973654 +0100
+@@ -11,10 +11,7 @@
+ typedef CRITICAL_SECTION pthread_mutex_t;
+ typedef HANDLE pthread_cond_t;
+ 
+-struct timespec {
+-  unsigned long tv_sec;
+-  unsigned long tv_nsec;
+-};
++#include <time.h> /* MinGW-w64 fournit deja struct timespec */
+ 
+ static inline int pthread_create(pthread_t *thread, void *dummy1,
+ 				 LPTHREAD_START_ROUTINE start_routine, 

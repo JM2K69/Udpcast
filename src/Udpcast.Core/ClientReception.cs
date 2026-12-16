@@ -1,0 +1,584 @@
+using System.Collections.ObjectModel;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using static Udpcast.Core.OutilsReseau;
+
+namespace Udpcast.Core;
+
+/// <summary>
+/// Logique du client : écoute les annonces du serveur, lance udp-receiver pour chaque fichier
+/// annoncé, écrit le fichier reçu (en le décompressant si besoin et en calculant son empreinte
+/// SHA-256 au passage), puis renvoie son état au serveur une fois par seconde.
+/// </summary>
+public sealed class ClientReception : Observable, IDisposable
+{
+    private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
+    private readonly CancellationTokenSource _fermeture = new();
+    private UdpClient? _ecoute;
+    private readonly UdpClient _envoiEtats = new(AddressFamily.InterNetwork);
+    private IPEndPoint? _serveur;
+    private (string Session, int Index) _dernierTraite = ("", -1);
+    private ProcessusUdpcast? _recepteur;
+    private Annonce? _annonceCourante;
+    private volatile bool _commence;   // le récepteur a commencé à recevoir des données
+    private volatile bool _abandon;    // c'est nous qui avons arrêté le récepteur (annulation, changement de fichier)
+    private (string Session, int Index) _cleEssais = ("", -1);
+    private int _essais;               // nombre de lancements d'udp-receiver pour le fichier en cours
+
+    public ObservableCollection<FichierRecu> Historique { get; } = new();
+    public event Action<string>? Journal;
+
+    /// <summary>Nom du poste envoyé au serveur (modifiable pour les tests).</summary>
+    public string NomPoste { get; set; } = Environment.MachineName;
+
+    // ----- Réglages -----
+
+    private string _dossier = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Udpcast");
+    public string Dossier { get => _dossier; set { if (Changer(ref _dossier, value) && _ecoute != null) _ = Inventorier(); } }
+
+    private readonly CacheEmpreintes _cache = CacheEmpreintes.Ouvrir("empreintes-client");
+
+    private InterfaceReseau _interface = InterfaceReseau.Auto;
+    public InterfaceReseau Interface
+    {
+        get => _interface;
+        set { if (Changer(ref _interface, value) && _ecoute != null) OuvrirEcoute(); }
+    }
+
+    private bool _actif = true;
+    /// <summary>Si faux, le client ignore les annonces (n'accepte plus de fichiers).</summary>
+    public bool Actif { get => _actif; set { if (Changer(ref _actif, value)) MajStatut(); } }
+
+    private string _codeSalle = "";
+    private byte[] _cle = Json.DeriverCle("");
+    /// <summary>Doit être identique à celui du serveur, sinon ses annonces sont ignorées.</summary>
+    public string CodeSalle { get => _codeSalle; set { if (Changer(ref _codeSalle, value ?? "")) _cle = Json.DeriverCle(_codeSalle); } }
+
+    // ----- État affiché -----
+
+    private string _serveurTexte = L.T("cl.recherche");
+    public string ServeurTexte { get => _serveurTexte; private set => Changer(ref _serveurTexte, value); }
+
+    private bool _serveurTrouve;
+    public bool ServeurTrouve { get => _serveurTrouve; private set => Changer(ref _serveurTrouve, value); }
+
+    private string _statut = L.T("k.enAttente");
+    public string Statut { get => _statut; private set => Changer(ref _statut, value); }
+
+    private FichierRecu? _courant;
+    public FichierRecu? Courant { get => _courant; private set { if (Changer(ref _courant, value)) Notifier(nameof(EnReception)); } }
+    public bool EnReception => Courant != null;
+
+    private DateTime _derniereAnnonce = DateTime.MinValue;
+    private DateTime _trouveDepuis = DateTime.MinValue;
+
+    private bool _nonEntendu;
+    /// <summary>
+    /// Le serveur est visible mais ne reçoit pas les messages de ce poste (port UDP 9011 bloqué
+    /// en entrée sur le serveur, généralement par son pare-feu) : il ne verra pas ce client.
+    /// </summary>
+    public bool NonEntendu
+    {
+        get => _nonEntendu;
+        private set
+        {
+            if (!Changer(ref _nonEntendu, value)) return;
+            if (value)
+                Journal?.Invoke(L.F("cl.nonEntenduJournal", Constantes.PortEtats));
+            MajStatut();
+        }
+    }
+    private DateTime _dernierMauvaisCode = DateTime.MinValue;
+
+    // ----- Cycle de vie -----
+
+    /// <summary>Changement de langue : les textes déjà affichés sont retraduits.</summary>
+    private void Retraduire()
+    {
+        Statut = L.Retraduire(Statut);
+        ServeurTexte = L.Retraduire(ServeurTexte);
+        foreach (var f in Historique) f.Detail = L.Retraduire(f.Detail);
+        MajStatut();
+    }
+
+    public void Ouvrir()
+    {
+        L.Changee += Retraduire;
+        OuvrirEcoute();
+        // Thread dédié, prioritaire : l'état part chaque seconde même si le poste est très chargé
+        // (réception, décompression, écriture disque), sinon le serveur croirait le poste déconnecté.
+        new Thread(BoucleEtat) { Name = "Udpcast - état", IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
+        _ = Inventorier();
+    }
+
+    /// <summary>
+    /// Calcule en tâche de fond l'empreinte des fichiers déjà présents dans le dossier de réception
+    /// (copiés à la main, par exemple), pour pouvoir dire au serveur qu'il est inutile de les renvoyer.
+    /// </summary>
+    private async Task Inventorier()
+    {
+        string dossier = Dossier;
+        if (!Directory.Exists(dossier)) return;
+        int calcules = 0;
+        foreach (var chemin in Directory.EnumerateFiles(dossier, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+        {
+            if (_fermeture.IsCancellationRequested || dossier != Dossier) return;
+            if (Courant?.Chemin == chemin || _cache.Lire(chemin) != null) continue;
+            try
+            {
+                if (await Task.Run(() => _cache.Calculer(chemin, null, _fermeture.Token)) != null) calcules++;
+            }
+            catch (OperationCanceledException) { return; }
+        }
+        if (calcules > 0) Journal?.Invoke(L.F("cl.inventaire", calcules, dossier));
+    }
+
+    private void OuvrirEcoute()
+    {
+        _ecoute?.Dispose();
+        var s = new UdpClient(AddressFamily.InterNetwork) { ExclusiveAddressUse = false };
+        s.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+        s.Client.Bind(new IPEndPoint(IPAddress.Any, Constantes.PortAnnonces));
+        s.JoinMulticastGroup(IPAddress.Parse(Constantes.GroupeControle), Interface.Ip);
+        _ecoute = s;
+        _ = Task.Run(() => BoucleAnnonces(s));
+    }
+
+    private async Task BoucleAnnonces(UdpClient s)
+    {
+        while (!_fermeture.IsCancellationRequested)
+        {
+            UdpReceiveResult r;
+            try { r = await s.ReceiveAsync(_fermeture.Token); }
+            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { return; }
+            catch (SocketException) { if (s != _ecoute) return; continue; }
+
+            switch (Json.Decoder<Annonce>(r.Buffer, 'A', _cle, out var a))
+            {
+                case Decodage.Valide when a != null:
+                    _serveur = new IPEndPoint(r.RemoteEndPoint.Address, Constantes.PortEtats);
+                    _derniereAnnonce = DateTime.UtcNow;
+                    if (!ServeurTrouve) _trouveDepuis = DateTime.UtcNow;
+                    ServeurTrouve = true;
+                    ServeurTexte = $"{a.NomServeur} ({r.RemoteEndPoint.Address})";
+                    // Le serveur publie la liste des postes qu'il entend : si on n'y est pas après
+                    // quelques secondes, nos états ne lui parviennent pas (pare-feu du serveur, le plus souvent)
+                    bool entendu = a.Vus?.Contains(NomPoste, StringComparer.OrdinalIgnoreCase) ?? true;
+                    NonEntendu = !entendu && (DateTime.UtcNow - _trouveDepuis).TotalSeconds > 6;
+                    if (NonEntendu)
+                        ServeurTexte = L.F("cl.serveurNonEntendu", a.NomServeur, r.RemoteEndPoint.Address);
+                    Traiter(a);
+                    break;
+                case Decodage.MauvaisCode:
+                    // Un serveur avec un autre code de salle : on l'ignore, mais on le signale
+                    if (!ServeurTrouve)
+                        ServeurTexte = L.F("cl.serveurIgnore", r.RemoteEndPoint.Address);
+                    if ((DateTime.UtcNow - _dernierMauvaisCode).TotalSeconds > 60)
+                    {
+                        _dernierMauvaisCode = DateTime.UtcNow;
+                        Journal?.Invoke(L.F("cl.annoncesIgnorees", r.RemoteEndPoint.Address));
+                    }
+                    break;
+            }
+        }
+    }
+
+    private void Traiter(Annonce a)
+    {
+        _annonceCourante = a;
+        VerifierEnAttente(a);
+        var cle = (a.Session, a.Index);
+
+        // Mode pools : ce poste a déjà tout reçu
+        if (a.Exclus?.Contains(NomPoste, StringComparer.OrdinalIgnoreCase) == true)
+        {
+            if (_recepteur == null) Statut = L.T("cl.toutRecu");
+            return;
+        }
+
+        // Mode pools : une annonce destinée à d'autres postes ne nous concerne pas
+        bool concerne = a.Postes is null || a.Postes.Contains(NomPoste, StringComparer.OrdinalIgnoreCase);
+        if (!concerne)
+        {
+            if (_recepteur == null && Actif)
+                Statut = L.F("cl.autrePool", a.Pool);
+            return;
+        }
+
+        // Réception en cours mais le serveur est passé à autre chose (arrêt, autre fichier) :
+        // si le transfert n'a jamais commencé, on abandonne le récepteur qui attendrait indéfiniment.
+        if (_recepteur != null && !_commence && cle != _dernierTraite)
+        {
+            Journal?.Invoke(L.T("cl.changeFichier"));
+            _abandon = true;
+            _recepteur.Arreter();
+            return;
+        }
+
+        if (_recepteur != null || !Actif || cle == _dernierTraite) { MajStatut(); return; }
+
+        if (a.Etat == EtatsAnnonce.Attente)
+            Lancer(a);
+        else if (a.Etat == EtatsAnnonce.Transfert)
+            Statut = L.F("cl.dejaEnCours", a.Nom);
+        else
+            MajStatut();
+    }
+
+    private void MajStatut()
+    {
+        if (Courant != null) return;
+        Statut = !Actif ? L.T("cl.pause")
+               : NonEntendu ? L.F("cl.nonEntendu", Constantes.PortEtats)
+               : _annonceCourante?.Message is { Length: > 0 } m ? L.Choisir(m)
+               : L.T("cl.pret");
+    }
+
+    // ----- Réception -----
+
+    /// <summary>Fichiers reçus avec succès (et vérifiés), par session : le serveur s'en sert en mode pools.</summary>
+    private readonly Dictionary<string, int> _reussis = new();
+    /// <summary>Fichiers de la session déjà présents sur le poste (même SHA-256) : non reçus à nouveau.</summary>
+    private readonly Dictionary<string, HashSet<int>> _presents = new();
+    private string? _derniereSession;
+
+    private void Lancer(Annonce a)
+    {
+        _dernierTraite = (a.Session, a.Index);
+        _derniereSession = a.Session;
+        // Le nom peut être un chemin relatif (dossier envoyé avec son arborescence) : il est recréé, en sécurité,
+        // sous le dossier de réception
+        string? cheminSur = OutilsReseau.CheminRelatifSur(Dossier, a.Nom);
+        string chemin = cheminSur ?? Path.Combine(Path.GetFullPath(Dossier), OutilsReseau.NomFichierSur(a.Nom));
+        string nom = Path.GetRelativePath(Path.GetFullPath(Dossier), chemin).Replace('\\', '/');
+        var fichier = new FichierRecu(nom, a.Taille, chemin);
+        if (cheminSur == null) Journal?.Invoke(L.F("cl.cheminRefuse", a.Nom, nom));
+        _dernierFichier = nom;
+        Ui(() => Historique.Insert(0, fichier));
+
+        // Déjà présent ? (même taille et même SHA-256 que l'original, d'après le cache d'empreintes)
+        string? attendue = a.SessionEmpreintes == a.Session ? a.Empreintes?.GetValueOrDefault(a.Index) : null;
+        if (attendue != null && File.Exists(chemin) && new FileInfo(chemin).Length == a.Taille
+            && string.Equals(_cache.Lire(chemin), attendue, StringComparison.OrdinalIgnoreCase))
+        {
+            lock (_presents)
+            {
+                if (!_presents.TryGetValue(a.Session, out var ens)) _presents[a.Session] = ens = new();
+                ens.Add(a.Index);
+            }
+            Reussite(a.Session, fichier, L.T("cl.dejaPresent"));
+            Journal?.Invoke(L.F("cl.dejaPresentJournal", nom));
+            ThreadPool.QueueUserWorkItem(_ => EnvoyerEtat());   // prévient le serveur tout de suite, avant le départ de l'envoi
+            return;
+        }
+
+        FileStream sortie;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(chemin)!);
+            long existant = File.Exists(chemin) ? new FileInfo(chemin).Length : 0;
+            var lecteur = new DriveInfo(Path.GetPathRoot(chemin)!);
+            if (lecteur.AvailableFreeSpace + existant < a.Taille)
+            {
+                Echec(fichier, L.F("cl.espace", OutilsReseau.Taille(lecteur.AvailableFreeSpace)));
+                return;
+            }
+            sortie = new FileStream(chemin, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+            sortie.SetLength(a.Taille);   // réserve la place d'un coup : moins de fragmentation
+        }
+        catch (Exception e)
+        {
+            Echec(fichier, e.Message);
+            return;
+        }
+
+        // udp-receiver sans --file écrit les données sur sa sortie standard : c'est nous qui écrivons le fichier
+        var args = new List<string> { "--portbase", a.PortBase.ToString(), "--nokbd" };
+        string? itf = Interface.ArgumentUdpcast;
+        // « Automatique » : sous Windows, udpcast prendrait la première carte venue (Hyper-V, VirtualBox, VPN…)
+        // et ne trouverait pas le serveur. On lui donne la carte par laquelle on joint le serveur.
+        if (itf == null && OperatingSystem.IsWindows() && _serveur != null && IpLocaleVers(_serveur.Address) is IPAddress locale)
+            itf = locale.ToString();
+        if (itf != null) args.AddRange(new[] { "--interface", itf });
+        if (a.RendezVous != null) args.AddRange(new[] { "--mcast-rdv-address", a.RendezVous });
+
+        if (_cleEssais != (a.Session, a.Index)) { _cleEssais = (a.Session, a.Index); _essais = 0; }
+        _essais++;
+        string exe;
+        try
+        {
+            exe = ExecutablesUdpcast.Chemin("udp-receiver");
+            int orphelins = ProcessusUdpcast.ArreterOrphelins(exe);
+            if (orphelins > 0) Journal?.Invoke(L.F("cl.orphelins", orphelins));
+        }
+        catch (Exception e)
+        {
+            sortie.Dispose();
+            Supprimer(chemin);
+            Echec(fichier, L.F("cl.introuvable", e.Message));
+            return;
+        }
+
+        var p = new ProcessusUdpcast { SortieBinaire = true };
+        p.Ligne += l => Journal?.Invoke(l);
+        p.Progression += _ => _commence = true;   // vrai aussi pour un fichier vide (aucune donnée)
+        try
+        {
+            p.Demarrer(exe, args);
+        }
+        catch (Exception e)
+        {
+            sortie.Dispose();
+            Supprimer(chemin);
+            Echec(fichier, L.F("cl.lancementKo", e.Message));
+            return;
+        }
+        _recepteur = p;
+        _commence = false;
+        _abandon = false;
+        Courant = fichier;
+        Statut = L.F("cl.reception", nom, OutilsReseau.Taille(a.Taille));
+        Journal?.Invoke("> " + p.LigneDeCommande + (a.Compression != null ? L.F("cl.donnees", a.Compression) : ""));
+
+        _ = Task.Run(() => Recevoir(a, p, sortie, fichier));
+    }
+
+    /// <summary>Copie la sortie d'udp-receiver dans le fichier, en décompressant et en calculant le SHA-256.</summary>
+    private async Task Recevoir(Annonce a, ProcessusUdpcast p, FileStream sortie, FichierRecu fichier)
+    {
+        var chrono = new Chrono();
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long ecrits = 0;
+        string? erreur = null;
+        try
+        {
+            Stream entree = p.SortieDonnees;
+            if (a.Compression == "gzip") entree = new GZipStream(entree, CompressionMode.Decompress);
+            var tampon = new byte[1 << 20];
+            int n;
+            while ((n = await entree.ReadAsync(tampon)) > 0)
+            {
+                if (ecrits + n > a.Taille) { erreur = L.T("cl.tropDonnees"); break; }
+                if (!_commence)
+                {
+                    _commence = true;
+                    Ui(() => fichier.Etat = EtatsClient.Reception);
+                }
+                await sortie.WriteAsync(tampon.AsMemory(0, n));
+                sha.AppendData(tampon, 0, n);
+                ecrits += n;
+                long e = ecrits;
+                var detail = chrono.Texte(e, a.Taille);
+                Ui(() =>
+                {
+                    fichier.Octets = e;
+                    fichier.Pourcentage = a.Taille > 0 ? 100.0 * e / a.Taille : 100;
+                    if (detail != null) fichier.Detail = detail;
+                });
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or ObjectDisposedException)
+        {
+            erreur = e is InvalidDataException ? L.T("cl.gzipInvalide") : e.Message;
+        }
+        finally
+        {
+            await sortie.DisposeAsync();
+        }
+
+        int code = await p.Fin;
+        _recepteur = null;
+        p.Dispose();
+
+        if (erreur == null && code == 0 && ecrits == a.Taille)
+        {
+            string empreinte = Convert.ToHexString(sha.GetHashAndReset());
+            _cache.Ecrire(fichier.Chemin, empreinte);   // le fichier est fermé : date de modification définitive
+            Journal?.Invoke(L.F("cl.recu", fichier.Chemin, empreinte[..16]));
+            if (a.Verification)
+            {
+                Ui(() =>
+                {
+                    fichier.Etat = EtatsClient.Verification;
+                    fichier.Pourcentage = 100;
+                    fichier.Detail = L.T("cl.attenteEmpreinte");
+                });
+                lock (_enAttente) _enAttente.Add(new Verif(a.Session, a.Index, fichier, empreinte, DateTime.UtcNow));
+                if (_annonceCourante != null) VerifierEnAttente(_annonceCourante);
+            }
+            else
+            {
+                Reussite(a.Session, fichier, L.T("cl.nonVerifieDirect"));
+            }
+        }
+        else if (!_commence && !_abandon && _essais < 3 && code != 0)
+        {
+            // udp-receiver s'est arrêté avant tout transfert (port occupé, erreur réseau…) : on réessaie
+            // tant que le serveur annonce encore ce fichier, au lieu de laisser le serveur attendre ce poste.
+            Supprimer(fichier.Chemin);
+            Ui(() => Historique.Remove(fichier));
+            Journal?.Invoke(L.F("cl.nouvelEssai", code, p.DerniereLigne != null ? $", « {p.DerniereLigne} »" : "", _essais + 1));
+            _dernierTraite = ("", -1);   // la prochaine annonce de ce fichier relancera la réception
+            Courant = null;
+            if (_annonceCourante != null) Traiter(_annonceCourante);
+            return;
+        }
+        else
+        {
+            Supprimer(fichier.Chemin);
+            string raison = _abandon ? L.T("cl.annulee")
+                          : code == 0 ? L.F("cl.tailleIncorrecte", ecrits, a.Taille)
+                          : L.T("cl.interrompu") + (p.DerniereLigne != null ? $" (udp-receiver : {p.DerniereLigne})" : $" (code {code})");
+            Echec(fichier, erreur ?? raison);
+        }
+        Courant = null;
+        MajStatut();
+    }
+
+    // ----- Vérification de l'empreinte -----
+
+    private sealed record Verif(string Session, int Index, FichierRecu Fichier, string Empreinte, DateTime Depuis);
+    private readonly List<Verif> _enAttente = new();
+
+    /// <summary>Compare les fichiers reçus avec les empreintes publiées par le serveur dans ses annonces.</summary>
+    private void VerifierEnAttente(Annonce a)
+    {
+        List<Verif> traitees = new();
+        lock (_enAttente)
+        {
+            foreach (var v in _enAttente)
+            {
+                if (a.SessionEmpreintes == v.Session && a.Empreintes?.TryGetValue(v.Index, out var attendue) == true)
+                {
+                    traitees.Add(v);
+                    if (string.Equals(attendue, v.Empreinte, StringComparison.OrdinalIgnoreCase))
+                        Reussite(v.Session, v.Fichier, L.T("cl.shaOk"));
+                    else
+                    {
+                        Supprimer(v.Fichier.Chemin);
+                        Echec(v.Fichier, L.T("cl.shaKo"));
+                    }
+                }
+                else if ((DateTime.UtcNow - v.Depuis).TotalMinutes > 2)
+                {
+                    // Le serveur a disparu sans publier l'empreinte : le fichier reste, non vérifié
+                    traitees.Add(v);
+                    Reussite(v.Session, v.Fichier, L.T("cl.shaAbsent"));
+                }
+            }
+            _enAttente.RemoveAll(traitees.Contains);
+        }
+    }
+
+    private void Reussite(string session, FichierRecu f, string detail)
+    {
+        lock (_reussis) _reussis[session] = _reussis.GetValueOrDefault(session) + 1;
+        _dernierReussi = f.Nom;
+        Ui(() =>
+        {
+            f.Octets = f.Taille;
+            f.Pourcentage = 100;
+            f.Etat = EtatsClient.Termine;
+            f.Detail = detail;
+            f.Reussi = true;
+        });
+    }
+
+    private static void Supprimer(string chemin)
+    {
+        try { File.Delete(chemin); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    private void Echec(FichierRecu f, string message)
+    {
+        Ui(() =>
+        {
+            f.Etat = EtatsClient.Erreur;
+            f.Detail = message;
+        });
+        Journal?.Invoke(L.F("cl.erreurSur", f.Nom, message));
+        _dernierMessageErreur = message;
+        _dateErreur = DateTime.UtcNow;
+    }
+
+    private string? _dernierMessageErreur;
+    private DateTime _dateErreur;
+
+    /// <summary>Envoie l'état du client au serveur toutes les secondes.</summary>
+    private void BoucleEtat()
+    {
+        while (!_fermeture.IsCancellationRequested)
+        {
+            try
+            {
+                if (ServeurTrouve && (DateTime.UtcNow - _derniereAnnonce).TotalSeconds > 5)
+                {
+                    ServeurTrouve = false;
+                    ServeurTexte = L.T("cl.serveurPerdu");
+                }
+                if (_annonceCourante != null) VerifierEnAttente(_annonceCourante);   // délai d'attente des empreintes
+                EnvoyerEtat();
+            }
+            catch (Exception e)
+            {
+                Journal?.Invoke(L.F("cl.erreurInterne", e.Message));   // la boucle continue
+            }
+            _fermeture.Token.WaitHandle.WaitOne(1000);
+        }
+    }
+
+    // Noms à envoyer au serveur, mis à jour au fil de l'eau (l'historique appartient à l'interface)
+    private volatile string? _dernierFichier;
+    private volatile string? _dernierReussi;
+
+    private void EnvoyerEtat()
+    {
+        if (_serveur is not IPEndPoint serveur) return;
+        var c = Courant;
+        Verif? verif;
+        lock (_enAttente) verif = _enAttente.FirstOrDefault();
+        bool erreurRecente = (DateTime.UtcNow - _dateErreur).TotalSeconds < 10;
+        var etat = c != null
+            ? new EtatClient(NomPoste, c.Etat, c.Nom, c.Octets, c.Taille, null)
+            : verif != null
+                ? new EtatClient(NomPoste, EtatsClient.Verification, verif.Fichier.Nom, 0, 0, null)
+            : erreurRecente
+                ? new EtatClient(NomPoste, EtatsClient.Erreur, _dernierFichier, 0, 0, _dernierMessageErreur)
+                : new EtatClient(NomPoste, Actif ? EtatsClient.Pret : EtatsClient.Desactive, _dernierReussi, 0, 0, null);
+        int reussis;
+        int[]? presents = null;
+        lock (_reussis) reussis = _derniereSession is null ? 0 : _reussis.GetValueOrDefault(_derniereSession);
+        lock (_presents)
+            if (_derniereSession != null && _presents.TryGetValue(_derniereSession, out var ens)) presents = ens.ToArray();
+        etat = etat with { Session = _derniereSession, Reussis = reussis, Presents = presents };
+        try
+        {
+            var paquet = Json.Encoder('E', etat, _cle);
+            lock (_envoiEtats) _envoiEtats.Send(paquet, paquet.Length, serveur);
+        }
+        catch (Exception e) when (e is SocketException or ObjectDisposedException) { }
+    }
+
+    /// <summary>Abandonne la réception en cours.</summary>
+    public void Annuler()
+    {
+        _abandon = true;
+        _recepteur?.Arreter();
+    }
+
+    private void Ui(Action a)
+    {
+        if (_ui == null) a();
+        else _ui.Post(_ => a(), null);
+    }
+
+    public void Dispose()
+    {
+        _fermeture.Cancel();
+        _recepteur?.Arreter();
+        _ecoute?.Dispose();
+        _envoiEtats.Dispose();
+    }
+}

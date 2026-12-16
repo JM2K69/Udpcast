@@ -1,0 +1,209 @@
+<Window x:Class="Udpcast.Client.FenetrePrincipale"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource T.k.titreFenetre}"
+        Width="820" Height="720" MinWidth="640" MinHeight="560"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ===== En-tête ===== -->
+        <DockPanel Margin="0,0,0,16">
+            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="28" Text="&#xE896;"
+                       Foreground="{DynamicResource AccentFillColorDefaultBrush}" Margin="0,0,12,0" />
+            <StackPanel DockPanel.Dock="Left">
+                <TextBlock Text="{DynamicResource T.k.titre}" FontSize="24" FontWeight="SemiBold" />
+                <TextBlock Style="{StaticResource Secondaire}"><Run Text="{DynamicResource T.k.cePoste}" /> <Run Text="{Binding NomPoste, Mode=OneWay}" /></TextBlock>
+            </StackPanel>
+            <ComboBox x:Name="ChoixLangue" DockPanel.Dock="Right" Width="110" VerticalAlignment="Center" Margin="12,0,0,0"
+                      ToolTip="{DynamicResource T.c.langue}" />
+            <Border HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="14" Padding="14,6"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ServeurTrouve}" Value="True">
+                                        <Setter Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding NonEntendu}" Value="True">
+                                        <Setter Property="Fill" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Text="{Binding ServeurTexte}" />
+                </StackPanel>
+            </Border>
+        </DockPanel>
+
+        <!-- ===== Réception en cours / état ===== -->
+        <Border Grid.Row="1" Style="{StaticResource Carte}" Padding="20">
+            <Grid>
+                <!-- Aucune réception : état du client -->
+                <DockPanel Visibility="{Binding EnReception, Converter={StaticResource Visible}, ConverterParameter=inverse}">
+                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="32" Text="&#xE916;"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="0,0,16,0" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{DynamicResource T.k.enAttente}" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Statut}" Style="{StaticResource Secondaire}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0" />
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Réception en cours -->
+                <StackPanel Visibility="{Binding EnReception, Converter={StaticResource Visible}}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="32" Text="&#xE896;"
+                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" Margin="0,0,16,0" />
+                        <Button DockPanel.Dock="Right" Click="Annuler" VerticalAlignment="Center" ToolTip="{DynamicResource T.k.annulerInfo}">
+                            <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE711;" />
+                        </Button>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Courant.Nom}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Style="{StaticResource Secondaire}" FontSize="13">
+                                <Run Text="{Binding Courant.TailleTexte, Mode=OneWay}" />
+                                <Run Text="  •  " />
+                                <Run Text="{Binding Courant.EtatTexte, Mode=OneWay}" />
+                            </TextBlock>
+                        </StackPanel>
+                    </DockPanel>
+                    <ProgressBar Height="8" MinHeight="8" Margin="0,16,0,8" Minimum="0" Maximum="100"
+                                 Value="{Binding Courant.Pourcentage, Mode=OneWay}" />
+                    <DockPanel>
+                        <TextBlock Text="{Binding Courant.Detail}" Style="{StaticResource Secondaire}" />
+                        <TextBlock HorizontalAlignment="Right" Text="{Binding Courant.Pourcentage, StringFormat={}{0:0} %}" />
+                    </DockPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ===== Réglages ===== -->
+        <Border Grid.Row="2" Style="{StaticResource Carte}" Margin="0,16,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Style="{StaticResource Etiquette}" Margin="0,0,0,4" Text="{DynamicResource T.k.dossier}" />
+                <DockPanel Grid.Row="1" IsEnabled="{Binding EnReception, Converter={StaticResource Inverse}}">
+                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="ChoisirDossier" ToolTip="{DynamicResource T.k.choisirDossier}">
+                        <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE8B7;" />
+                    </Button>
+                    <TextBox Text="{Binding Dossier, UpdateSourceTrigger=LostFocus}" />
+                </DockPanel>
+
+                <TextBlock Grid.Column="2" Style="{StaticResource Etiquette}" Margin="0,0,0,4" Text="{DynamicResource T.c.carte}" />
+                <ComboBox Grid.Row="1" Grid.Column="2" x:Name="ChoixInterface" HorizontalAlignment="Stretch"
+                          SelectedItem="{Binding Interface}" DisplayMemberPath="Libelle"
+                          IsEnabled="{Binding EnReception, Converter={StaticResource Inverse}}" />
+
+                <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,12,0,0">
+                    <TextBlock Text="{DynamicResource T.c.codeSalle}" VerticalAlignment="Center" Margin="0,0,8,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    <TextBox Width="220" Text="{Binding CodeSalle, UpdateSourceTrigger=LostFocus}"
+                             ToolTip="{DynamicResource T.k.codeInfo}" />
+                </StackPanel>
+
+                <WrapPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,14,0,0">
+                    <CheckBox Content="{DynamicResource T.k.accepter}" IsChecked="{Binding Actif}"
+                              VerticalAlignment="Center" Margin="0,0,16,0" />
+                    <Button Click="OuvrirDossier" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE838;" Margin="0,0,6,0" />
+                            <TextBlock Text="{DynamicResource T.c.ouvrirDossier}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="PareFeu" ToolTip="{DynamicResource T.k.parefeuInfo}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE83D;" Margin="0,0,6,0" />
+                            <TextBlock Text="{DynamicResource T.c.parefeu}" />
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+            </Grid>
+        </Border>
+
+        <!-- ===== Historique ===== -->
+        <Border Grid.Row="3" Style="{StaticResource Carte}" Margin="0,16,0,0">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource TitreCarte}" Text="{DynamicResource T.k.recus}" />
+                <Grid>
+                    <ListBox x:Name="ListeHistorique" ItemsSource="{Binding Historique}" HorizontalContentAlignment="Stretch"
+                             Background="Transparent" BorderThickness="0" MouseDoubleClick="AfficherFichier"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,2" ToolTip="{DynamicResource T.k.dblClic}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Margin="0,0,12,0" FontSize="18">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Icone}">
+                                                <Setter Property="Text" Value="&#xE896;" />
+                                                <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Reussi}" Value="True">
+                                                        <Setter Property="Text" Value="&#xE73E;" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Etat}" Value="vérification">
+                                                        <Setter Property="Text" Value="&#xE9D5;" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Etat}" Value="erreur">
+                                                        <Setter Property="Text" Value="&#xE783;" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="{Binding Nom}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Style="{StaticResource Secondaire}" TextTrimming="CharacterEllipsis">
+                                            <Run Text="{Binding EtatTexte, Mode=OneWay}" />
+                                            <Run Text="{Binding Detail, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="12,0,0,0">
+                                        <TextBlock Text="{Binding TailleTexte}" HorizontalAlignment="Right" />
+                                        <TextBlock Text="{Binding Heure}" Style="{StaticResource Secondaire}" HorizontalAlignment="Right" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <TextBlock Style="{StaticResource Secondaire}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Visibility="{Binding Historique.Count, Converter={StaticResource Visible}, ConverterParameter=inverse}"
+                               Text="{DynamicResource T.k.aucunRecu}" />
+                </Grid>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== Journal ===== -->
+        <Expander Grid.Row="4" Header="{DynamicResource T.c.journal}" Margin="0,16,0,0">
+            <ListBox x:Name="ListeJournal" Height="120" Margin="0,8,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+        </Expander>
+    </Grid>
+</Window>

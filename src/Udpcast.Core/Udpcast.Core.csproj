@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Bibliothèque commune au serveur et au client.
+       Volontairement multiplateforme (net10.0) : on peut tester toute la logique réseau sous Linux. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Udpcast.Core</RootNamespace>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+
+  <!-- Les exécutables udpcast pour Windows sont intégrés dans la DLL et extraits au premier lancement -->
+  <ItemGroup>
+    <EmbeddedResource Include="outils\udp-sender.exe" LogicalName="udp-sender.exe" />
+    <EmbeddedResource Include="outils\udp-receiver.exe" LogicalName="udp-receiver.exe" />
+  </ItemGroup>
+
+</Project>

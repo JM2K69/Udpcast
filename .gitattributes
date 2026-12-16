@@ -1,0 +1,9 @@
+* text=auto
+# Scripts et sources udpcast compilés sous Linux (MinGW-w64) : toujours LF
+*.sh text eol=lf
+*.patch text eol=lf
+udpcast-src/** text eol=lf
+*.cmd text eol=crlf
+*.exe binary
+*.ico binary
+*.png binary

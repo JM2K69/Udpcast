@@ -1,0 +1,403 @@
+using System.Globalization;
+
+namespace Udpcast.Core;
+
+/// <summary>
+/// Traductions : chaque texte affiché existe en français et en anglais, côte à côte dans la table ci-dessous.
+/// Code C# : L.T("clé") ou L.F("clé", arguments). XAML : {DynamicResource T.clé} (voir Commun.Wpf/Traduction.cs).
+/// Pour corriger une traduction, il suffit de modifier cette table.
+/// </summary>
+public static class L
+{
+    public static string Langue { get; private set; } = "fr";
+    public static bool Anglais => Langue == "en";
+    public static CultureInfo Culture => CultureInfo.GetCultureInfo(Anglais ? "en-GB" : "fr-FR");
+
+    /// <summary>Déclenché après un changement de langue (l'interface se met à jour).</summary>
+    public static event Action? Changee;
+
+    public static void Definir(string? langue)
+    {
+        var l = langue == "en" ? "en" : "fr";
+        if (l == Langue) return;
+        Langue = l;
+        Changee?.Invoke();
+    }
+
+    public static string T(string cle) =>
+        Textes.TryGetValue(cle, out var t) ? (Anglais ? t.En : t.Fr) : cle;
+
+    public static string F(string cle, params object?[] args) => string.Format(Culture, T(cle), args);
+
+    /// <summary>Texte dans une langue donnée, sans changer la langue de l'application.</summary>
+    public static string FDans(string langue, string cle, params object?[] args)
+    {
+        bool en = langue == "en";
+        string modele = Textes.TryGetValue(cle, out var t) ? (en ? t.En : t.Fr) : cle;
+        return string.Format(CultureInfo.GetCultureInfo(en ? "en-GB" : "fr-FR"), modele, args);
+    }
+
+    /// <summary>Texte envoyé à un autre poste dans les deux langues (« fr|en ») ; voir <see cref="Choisir"/>.</summary>
+    public static string Bilingue(string cle, params object?[] args) => FDans("fr", cle, args) + "|" + FDans("en", cle, args);
+
+    /// <summary>Partie « fr » ou « en » d'un texte bilingue (un texte simple est renvoyé tel quel).</summary>
+    public static string Choisir(string texte)
+    {
+        int i = texte.IndexOf('|');
+        return i < 0 ? texte : Anglais ? texte[(i + 1)..] : texte[..i];
+    }
+
+    public static IEnumerable<string> Cles => Textes.Keys;
+
+    private static readonly Dictionary<string, (System.Text.RegularExpressions.Regex Motif, int[] Ordre)> Motifs = new();
+    private static readonly System.Text.RegularExpressions.Regex Emplacement = new(@"\{(\d+)(:[^}]*)?\}");
+
+    /// <summary>
+    /// Retraduit un texte déjà affiché (écrit dans l'une ou l'autre langue) dans la langue actuelle.
+    /// Les valeurs insérées ({0}, {1}…) sont reprises telles quelles. Un texte inconnu est renvoyé inchangé.
+    /// </summary>
+    public static string Retraduire(string? texte) => Retraduire(texte, 0);
+
+    private static string Retraduire(string? texte, int profondeur)
+    {
+        if (string.IsNullOrEmpty(texte)) return texte ?? "";
+        foreach (var (cle, modele) in ModelesParPrecision)
+        {
+            if (!modele.Contains('{'))
+            {
+                if (texte == modele) return T(cle);
+                continue;
+            }
+            var (motif, ordre) = Motif(modele);
+            var m = motif.Match(texte);
+            if (!m.Success) continue;
+            var valeurs = new Dictionary<int, string>();
+            for (int i = 0; i < ordre.Length; i++)
+            {
+                string v = m.Groups[i + 1].Value;
+                // Une valeur insérée peut elle-même être un texte traduit (« demain », « Pool 2 — »…)
+                valeurs[ordre[i]] = profondeur < 2 ? Retraduire(v, profondeur + 1) : v;
+            }
+            return Emplacement.Replace(T(cle), e => valeurs.GetValueOrDefault(int.Parse(e.Groups[1].Value), e.Value));
+        }
+        return texte;
+    }
+
+    /// <summary>
+    /// Tous les modèles (français et anglais), du plus précis au moins précis : le plus de texte fixe d'abord,
+    /// pour qu'un modèle court et vague (« {0} : {1} ») ne l'emporte pas sur un modèle plus complet.
+    /// </summary>
+    private static List<(string Cle, string Modele)> ModelesParPrecision => _modeles ??=
+        Textes.SelectMany(t => new[] { (t.Key, t.Value.Fr), (t.Key, t.Value.En) })
+              .OrderByDescending(t => Emplacement.Replace(t.Item2, "").Length)
+              .ToList();
+    private static List<(string Cle, string Modele)>? _modeles;   // construite au premier usage (après Textes)
+
+    private static (System.Text.RegularExpressions.Regex, int[]) Motif(string modele)
+    {
+        lock (Motifs)
+        {
+            if (Motifs.TryGetValue(modele, out var r)) return r;
+            var ordre = new List<int>();
+            string echappe = System.Text.RegularExpressions.Regex.Escape(modele);
+            // Regex.Escape transforme « { » en « \{ » : chaque emplacement devient un groupe de capture
+            string motif = System.Text.RegularExpressions.Regex.Replace(echappe, @"\\\{(\d+)(:[^}]*)?}", e =>
+            {
+                ordre.Add(int.Parse(e.Groups[1].Value));
+                return "(.*?)";
+            });
+            r = (new System.Text.RegularExpressions.Regex("^" + motif + "$", System.Text.RegularExpressions.RegexOptions.Singleline), ordre.ToArray());
+            Motifs[modele] = r;
+            return r;
+        }
+    }
+
+    /// <summary>État d'un client (valeur du protocole, toujours en français) → texte affiché.</summary>
+    public static string EtatClient(string etat)
+    {
+        if (!Anglais) return etat;
+        foreach (var (fr, en) in EtatsEn)
+            if (etat.StartsWith(fr, StringComparison.Ordinal)) return en + etat[fr.Length..];
+        return etat;
+    }
+
+    private static readonly (string Fr, string En)[] EtatsEn =
+    {
+        (EtatsClient.Pret, "ready"), (EtatsClient.Desactive, "paused"), (EtatsClient.Connexion, "connecting"),
+        (EtatsClient.Reception, "receiving"), (EtatsClient.Verification, "verifying"), (EtatsClient.Termine, "done"),
+        (EtatsClient.Erreur, "error"),
+    };
+
+    private static readonly Dictionary<string, (string Fr, string En)> Textes = new()
+    {
+        // ----- Unités -----
+        ["u.o"] = ("o", "B"), ["u.ko"] = ("Ko", "KB"), ["u.mo"] = ("Mo", "MB"), ["u.go"] = ("Go", "GB"),
+        ["u.mos"] = ("{0:0.0} Mo/s", "{0:0.0} MB/s"),
+        ["u.reste"] = ("reste {0}", "{0} left"),
+
+        // ----- Commun -----
+        ["c.langue"] = ("Langue", "Language"),
+        ["c.carte"] = ("Carte réseau", "Network adapter"),
+        ["c.auto"] = ("Automatique", "Automatic"),
+        ["c.codeSalle"] = ("Code de salle", "Room code"),
+        ["c.journal"] = ("Journal", "Log"),
+        ["c.parefeu"] = ("Pare-feu", "Firewall"),
+        ["c.parefeuOk"] = ("Règle « Udpcast GUI » ajoutée au pare-feu Windows.", "“Udpcast GUI” rule added to Windows Firewall."),
+        ["c.parefeuKo"] = ("La règle n'a pas pu être ajoutée (droits administrateur refusés ?).", "The rule could not be added (administrator rights refused?)."),
+        ["c.erreurInattendue"] = ("Erreur inattendue", "Unexpected error"),
+        ["c.ouvrirDossier"] = ("Ouvrir le dossier", "Open folder"),
+        ["c.annuler"] = ("Annuler", "Cancel"),
+
+        // ----- Serveur : fenêtre -----
+        ["s.titreFenetre"] = ("Udpcast — Serveur de diffusion", "Udpcast — Broadcast server"),
+        ["s.titre"] = ("Serveur de diffusion", "Broadcast server"),
+        ["s.sousTitre"] = ("Envoie ISO, VHDX et autres fichiers à toute la salle en une seule émission (multicast udpcast)",
+                           "Sends ISO, VHDX and other files to the whole room in a single transmission (udpcast multicast)"),
+        ["s.fichiers"] = ("Fichiers à diffuser", "Files to broadcast"),
+        ["s.ajouter"] = ("Ajouter", "Add"),
+        ["s.ajouterInfo"] = ("Ajouter des fichiers", "Add files"),
+        ["s.ajouterDossier"] = ("Dossier", "Folder"),
+        ["s.ajouterDossierInfo"] = ("Ajouter un dossier entier avec ses sous-dossiers (VM exportée…) : l'arborescence est recréée sur les postes",
+                                    "Add a whole folder with its subfolders (exported VM…): the folder tree is recreated on the computers"),
+        ["s.dossierAjoute"] = ("{0} : {1} fichier(s) ajouté(s) avec leur arborescence", "{0}: {1} file(s) added with their folder tree"),
+        ["s.retirerInfo"] = ("Retirer le fichier sélectionné", "Remove selected file"),
+        ["s.viderInfo"] = ("Vider la liste", "Clear the list"),
+        ["s.deposer"] = ("Glissez-déposez vos fichiers ou dossiers ici", "Drag and drop your files or folders here"),
+        ["s.deposerInfo"] = ("ISO, VHDX, VMDK, OVA, ZIP… tous les types de fichiers sont acceptés", "ISO, VHDX, VMDK, OVA, ZIP… any file type is accepted"),
+        ["s.progression"] = ("Progression globale", "Overall progress"),
+        ["s.diffuser"] = ("Diffuser", "Broadcast"),
+        ["s.demarrer"] = ("Démarrer maintenant", "Start now"),
+        ["s.demarrerInfo"] = ("Envoyer tout de suite, sans attendre les autres récepteurs", "Send right away, without waiting for other receivers"),
+        ["s.arreter"] = ("Arrêter", "Stop"),
+        ["s.rapportInfo"] = ("Ouvrir le rapport de la dernière diffusion", "Open the last broadcast report"),
+        ["s.reglages"] = ("Réglages", "Settings"),
+        ["s.codeInfo"] = ("Le même code doit être saisi sur les clients. Sans code, aucune protection.", "The same code must be entered on the clients. Without a code, there is no protection."),
+        ["s.codeAide"] = ("Seuls les clients ayant le même code voient ce serveur (et inversement).", "Only clients with the same code see this server (and vice versa)."),
+        ["s.debit"] = ("Débit maximum :", "Maximum rate:"),
+        ["s.debitAide"] = ("Réseau 1 Gbit/s : 500 à 800 conseillé. Trop haut = pertes et ralentissements.", "1 Gbit/s network: 500 to 800 recommended. Too high = losses and slowdowns."),
+        ["s.presents"] = ("Ne pas renvoyer les fichiers déjà présents sur un poste", "Do not resend files already on a computer"),
+        ["s.presentsInfo"] = ("Comparaison par empreinte SHA-256. Si tous les postes ont déjà le fichier, il est sauté.", "Compared by SHA-256 hash. If every computer already has the file, it is skipped."),
+        ["s.compression"] = ("Compression pendant l'envoi", "Compression while sending"),
+        ["s.compressionInfo"] = ("Gain important sur les VHDX/ISO peu remplis ; inutile sur des fichiers déjà compressés (ZIP, vidéos).", "Big gain on sparsely filled VHDX/ISO; useless on already compressed files (ZIP, videos)."),
+        ["s.compressionAide"] = ("Compression sur plusieurs cœurs. « Rapide » suffit sur un réseau 1 Gbit/s ; « Équilibré » et « Maximal » gagnent peu et demandent beaucoup plus de calcul.",
+                                 "Multi-core compression. “Fast” is enough on a 1 Gbit/s network; “Balanced” and “Maximum” gain little and need much more CPU."),
+        ["s.profilAucune"] = ("Aucune", "None"),
+        ["s.profilRapide"] = ("Rapide (gzip 1) — conseillé", "Fast (gzip 1) — recommended"),
+        ["s.profilEquilibre"] = ("Équilibré (gzip 6)", "Balanced (gzip 6)"),
+        ["s.profilMaximal"] = ("Maximal (gzip 9) — réseau lent", "Maximum (gzip 9) — slow network"),
+        ["s.destinataires"] = ("Destinataires", "Recipients"),
+        ["s.tousPostes"] = ("Tous les postes en une seule fois", "All computers at once"),
+        ["s.parPools"] = ("Par pools de", "In pools of"),
+        ["s.postes"] = ("postes", "computers"),
+        ["s.poolsAide"] = ("Les postes attendent en salle d'attente : dès que le nombre est atteint, une session démarre pour eux, puis le serveur attend les suivants.",
+                           "Computers wait in a waiting room: as soon as the number is reached, a session starts for them, then the server waits for the next ones."),
+        ["s.poolIncomplet"] = ("Pool incomplet lancé après", "Start an incomplete pool after"),
+        ["s.secondesJamais"] = ("s (0 = jamais)", "s (0 = never)"),
+        ["s.demarrerEnvoi"] = ("Démarrer l'envoi", "Start sending"),
+        ["s.quandTous"] = ("quand tous les clients en ligne sont prêts", "when all online clients are ready"),
+        ["s.des"] = ("dès", "as soon as"),
+        ["s.recepteurs"] = ("récepteur(s)", "receiver(s)"),
+        ["s.auPlusTard"] = ("Chaque fichier part au plus tard après", "Each file starts at the latest after"),
+        ["s.programmer"] = ("Programmer la diffusion", "Schedule the broadcast"),
+        ["s.programmerBouton"] = ("Programmer", "Schedule"),
+        ["s.heureInfo"] = ("Heure, par exemple 22:00", "Time, e.g. 22:00"),
+        ["s.programmerAide"] = ("L'application doit rester ouverte ; le PC ne se mettra pas en veille.", "The application must stay open; the PC will not go to sleep."),
+        ["s.avance"] = ("Avancé", "Advanced"),
+        ["s.coeurs"] = ("Cœurs pour la compression", "Cores for compression"),
+        ["s.coeursInfo"] = ("0 = automatique (tous les cœurs sauf un)", "0 = automatic (all cores but one)"),
+        ["s.coeursAide1"] = ("0 = auto, sur", "0 = auto, out of"),
+        ["s.coeursAide2"] = ("disponibles", "available"),
+        ["s.rdv"] = ("Recherche du serveur en multicast (conseillé)", "Find the server via multicast (recommended)"),
+        ["s.rdvInfo"] = ("Les récepteurs cherchent l'émetteur sur 239.255.42.43 au lieu du broadcast, souvent bloqué sur les réseaux d'établissement.",
+                         "Receivers look for the sender on 239.255.42.43 instead of broadcast, which is often blocked on school networks."),
+        ["s.direct"] = ("Mode direct (sans compression ni vérification SHA-256)", "Direct mode (no compression, no SHA-256 check)"),
+        ["s.directInfo"] = ("udp-sender lit lui-même le fichier, comme udpcast en ligne de commande. Solution de secours.", "udp-sender reads the file itself, like command-line udpcast. Fallback option."),
+        ["s.duplex"] = ("Réseau commuté (full-duplex)", "Switched network (full-duplex)"),
+        ["s.duplexInfo"] = ("À décocher uniquement sur un vieux réseau à concentrateur (hub)", "Uncheck only on an old hub-based network"),
+        ["s.portBase"] = ("Port de base udpcast", "udpcast base port"),
+        ["s.ouvrirParefeu"] = ("Ouvrir les ports dans le pare-feu Windows…", "Open the ports in Windows Firewall…"),
+        ["s.dossierRapports"] = ("Dossier des rapports…", "Reports folder…"),
+        ["s.clients"] = ("Clients", "Clients"),
+        ["s.enLigne"] = ("en ligne", "online"),
+        ["s.legPret"] = ("prêt", "ready"), ["s.legCours"] = ("en cours", "busy"), ["s.legLent"] = ("lent", "slow"),
+        ["s.legErreur"] = ("erreur", "error"), ["s.legHors"] = ("hors ligne", "offline"),
+        ["s.salleAttente"] = ("Salle d'attente :", "Waiting room:"),
+        ["s.poolEnCours"] = ("  —  pool en cours :", "  —  current pool:"),
+        ["s.aucunClient"] = ("Aucun client détecté. Lancez « Udpcast Client » sur les postes de la salle. S'ils voient ce serveur mais n'apparaissent pas ici, cliquez sur « Ouvrir les ports dans le pare-feu » (réglages avancés) : c'est le pare-feu de ce PC qui bloque leurs messages.",
+                             "No client detected. Start “Udpcast Client” on the room's computers. If they see this server but don't appear here, click “Open the ports in Windows Firewall” (advanced settings): this PC's firewall is blocking their messages."),
+        ["s.alerteInfo"] = ("L'émetteur a dû attendre ce poste : il ralentit toute la salle. Vérifiez son pare-feu, son câble/port réseau et son disque.",
+                            "The sender had to wait for this computer: it slows down the whole room. Check its firewall, network cable/port and disk."),
+
+        // ----- Serveur : boîtes de dialogue -----
+        ["s.dlgFichiers"] = ("Fichiers à diffuser", "Files to broadcast"),
+        ["s.dlgFiltre"] = ("Tous les fichiers|*.*|Images disque (ISO, VHDX, VHD, VMDK, IMG)|*.iso;*.vhdx;*.vhd;*.vmdk;*.img|Machines virtuelles (OVA, OVF)|*.ova;*.ovf",
+                           "All files|*.*|Disk images (ISO, VHDX, VHD, VMDK, IMG)|*.iso;*.vhdx;*.vhd;*.vmdk;*.img|Virtual machines (OVA, OVF)|*.ova;*.ovf"),
+        ["s.msgPortOccupe"] = ("Impossible d'ouvrir le port {0} : {1}\n\nUn autre serveur Udpcast est peut-être déjà ouvert sur ce poste.",
+                               "Cannot open port {0}: {1}\n\nAnother Udpcast server may already be running on this computer."),
+        ["s.msgAjouterAvant"] = ("Ajoutez d'abord des fichiers à diffuser.", "Add files to broadcast first."),
+        ["s.msgAucunClient"] = ("Aucun client n'est en ligne. Démarrer quand même ?\n\n(Utilisez « Démarrer maintenant » une fois les postes prêts.)",
+                                "No client is online. Start anyway?\n\n(Use “Start now” once the computers are ready.)"),
+        ["s.msgSansCode"] = ("Aucun code de salle n'est défini : n'importe quel poste du réseau pourra recevoir ces fichiers, et un autre serveur pourrait envoyer des fichiers à vos clients.\n\nDiffuser quand même ?",
+                             "No room code is set: any computer on the network can receive these files, and another server could send files to your clients.\n\nBroadcast anyway?"),
+        ["s.msgQuitter"] = ("Une diffusion est en cours. L'arrêter et quitter ?", "A broadcast is in progress. Stop it and quit?"),
+        ["s.msgHeure"] = ("Indiquez une date et une heure (par exemple 22:00).", "Enter a date and a time (e.g. 22:00)."),
+        ["s.msgPassee"] = ("Cette heure est déjà passée.", "This time has already passed."),
+        ["s.msgProgramme"] = ("{0}.\n\nLaissez l'application ouverte : le PC ne se mettra pas en veille d'ici là (l'écran peut s'éteindre). Les postes élèves doivent être allumés avec le client lancé.",
+                              "{0}.\n\nLeave the application open: the PC will not go to sleep until then (the screen may turn off). Student computers must be on with the client running."),
+        ["s.msgManquee"] = ("Une diffusion était programmée le {0:dddd d MMMM HH:mm} mais l'application était fermée : elle n'a pas eu lieu.",
+                            "A broadcast was scheduled for {0:dddd d MMMM HH:mm} but the application was closed: it did not take place."),
+        ["s.lancementAuto"] = ("Lancement automatique (--diffuser)", "Automatic start (--diffuser)"),
+        ["s.rapportEnregistre"] = ("Rapport enregistré : {0}", "Report saved: {0}"),
+
+        // ----- Serveur : logique -----
+        ["sv.pret"] = ("Prêt", "Ready"),
+        ["sv.aucuneProg"] = ("Aucune diffusion programmée", "No broadcast scheduled"),
+        ["sv.dateFuture"] = ("La date doit être dans le futur.", "The date must be in the future."),
+        ["sv.programmeeLe"] = ("Diffusion programmée le {0:dddd d MMMM HH:mm}", "Broadcast scheduled for {0:dddd d MMMM HH:mm}"),
+        ["sv.progAnnulee"] = ("Programmation annulée", "Schedule cancelled"),
+        ["sv.aujourdhui"] = ("aujourd'hui", "today"), ["sv.demain"] = ("demain", "tomorrow"),
+        ["sv.progTexte"] = ("Diffusion programmée {0} à {1:HH:mm} (dans {2})", "Broadcast scheduled {0} at {1:HH:mm} (in {2})"),
+        ["sv.heureAtteinte"] = ("Heure programmée atteinte : lancement de la diffusion", "Scheduled time reached: starting the broadcast"),
+        ["sv.annonceGrande"] = ("Annonce de {0} octets : fragmentée sur le réseau, elle risque de se perdre (trop de postes ?)", "{0}-byte announcement: fragmented on the network, it may get lost (too many clients?)"),
+        ["sv.annonceKo"] = ("Impossible d'envoyer l'annonce aux clients : {0}", "Cannot send the announcement to clients: {0}"),
+        ["sv.mauvaisCode"] = ("Client {0} ignoré : code de salle différent", "Client {0} ignored: different room code"),
+        ["sv.nouveauClient"] = ("Nouveau client : {0} ({1})", "New client: {0} ({1})"),
+        ["sv.shaConnu"] = ("SHA-256 connu", "SHA-256 known"),
+        ["sv.shaCalcul"] = ("calcul du SHA-256 : {0} %", "computing SHA-256: {0} %"),
+        ["sv.descCompression"] = ("compression gzip {0} sur {1} cœur(s)", "{0} gzip compression on {1} core(s)"),
+        ["sv.profil.rapide"] = ("rapide", "fast"), ["sv.profil.equilibre"] = ("équilibrée", "balanced"),
+        ["sv.profil.maximal"] = ("maximale", "maximum"), ["sv.profil.aucune"] = ("aucune", "none"),
+        ["sv.debut"] = ("Début de la diffusion ({0} fichier(s), {1})", "Broadcast started ({0} file(s), {1})"),
+        ["sv.debutPools"] = (", pools de {0} postes", ", pools of {0} computers"),
+        ["sv.debutDirect"] = (", mode direct", ", direct mode"),
+        ["sv.pool"] = ("Pool {0} : {1}", "Pool {0}: {1}"),
+        ["sv.poolTermine"] = ("Pool {0} terminé : {1}/{2} poste(s) servi(s)", "Pool {0} finished: {1}/{2} computer(s) served"),
+        ["sv.arretee"] = ("Diffusion arrêtée", "Broadcast stopped"),
+        ["sv.terminee"] = ("Diffusion terminée", "Broadcast finished"),
+        ["sv.rapport"] = ("Rapport : {0}", "Report: {0}"),
+        ["sv.rapportKo"] = ("Rapport non enregistré : {0}", "Report not saved: {0}"),
+        ["sv.attenteFin"] = ("Attente de la fin de l'écriture et de la vérification sur les postes", "Waiting for the computers to finish writing and verifying"),
+        ["sv.salleMsg"] = ("Salle d'attente : le pool {0} démarre dès {1} poste(s) prêt(s) ({2} actuellement)", "Waiting room: pool {0} starts as soon as {1} computer(s) are ready ({2} now)"),
+        ["sv.salleStatut"] = ("Pool {0} — salle d'attente : {1}/{2} poste(s) prêt(s), {3} servi(s)", "Pool {0} — waiting room: {1}/{2} computer(s) ready, {3} served"),
+        ["sv.delaiPool"] = ("Délai écoulé : pool {0} lancé avec {1} poste(s)", "Timeout: pool {0} started with {1} computer(s)"),
+        ["sv.echecSuivant"] = ("Échec de l'envoi de {0}, passage au suivant", "Failed to send {0}, moving on to the next one"),
+        ["sv.enFile"] = ("En file", "Queued"),
+        ["sv.introuvable"] = ("Introuvable", "Not found"),
+        ["sv.attenteRecepteurs"] = ("Attente des récepteurs", "Waiting for receivers"),
+        ["sv.prefixePool"] = ("Pool {0} — ", "Pool {0} — "),
+        ["sv.statutAttente"] = ("{0}fichier {1}/{2} : {3} — attente des récepteurs", "{0}file {1}/{2}: {3} — waiting for receivers"),
+        ["sv.statutEnvoi"] = ("{0}fichier {1}/{2} : {3} — envoi", "{0}file {1}/{2}: {3} — sending"),
+        ["sv.presentTous"] = ("{0} : déjà présent sur les {1} poste(s), fichier sauté", "{0}: already on all {1} computer(s), file skipped"),
+        ["sv.presentTousEtat"] = ("Déjà présent sur tous les postes", "Already on all computers"),
+        ["sv.presentCertains"] = ("{0} : déjà présent sur {1} poste(s), envoyé aux {2} autre(s)", "{0}: already on {1} computer(s), sent to the {2} other(s)"),
+        ["sv.renvois"] = ("  —  renvois {0:0.0} %", "  —  retransmissions {0:0.0} %"),
+        ["sv.envoi"] = ("Envoi", "Sending"),
+        ["sv.lancementKo"] = ("Impossible de lancer udp-sender : {0}", "Cannot start udp-sender: {0}"),
+        ["sv.erreurLancement"] = ("Erreur de lancement", "Start error"),
+        ["sv.apresCompression"] = ("{0} : {1} envoyés après compression ({2:0} %)", "{0}: {1} sent after compression ({2:0} %)"),
+        ["sv.erreurLecture"] = ("Erreur de lecture/transmission de {0} : {1}", "Read/transmission error on {0}: {1}"),
+        ["sv.arrete"] = ("Arrêté", "Stopped"),
+        ["sv.envoye"] = ("Envoyé", "Sent"),
+        ["sv.echecCode"] = ("Échec (code {0})", "Failed (code {0})"),
+        ["sv.moyenne"] = ("{0:0.0} Mo/s en moyenne, {1}", "{0:0.0} MB/s average, {1}"),
+        ["sv.shaPublie"] = ("  —  SHA-256 publié", "  —  SHA-256 published"),
+        ["sv.moyenneSha"] = ("{0:0.0} Mo/s en moyenne, {1}  —  SHA-256 publié", "{0:0.0} MB/s average, {1}  —  SHA-256 published"),
+        ["sv.retire"] = ("{0} ({1}) a été retiré du transfert par l'émetteur : trop lent ou injoignable", "{0} ({1}) was removed from the transfer by the sender: too slow or unreachable"),
+        ["sv.ralentit"] = ("{0} ({1}) ralentit le transfert (l'émetteur l'attend)", "{0} ({1}) is slowing the transfer down (the sender is waiting for it)"),
+        ["sv.departForce"] = ("Départ forcé", "Forced start"),
+        ["sv.horsLigne"] = ("hors ligne", "offline"),
+        ["sv.alerteRetire"] = ("retiré du transfert (trop lent)", "removed from transfer (too slow)"),
+        ["sv.alerteLent"] = ("lent : {0} attente(s) de l'émetteur", "slow: the sender waited {0} time(s)"),
+
+        // ----- Client : fenêtre -----
+        ["k.titreFenetre"] = ("Udpcast — Réception", "Udpcast — Receiver"),
+        ["k.titre"] = ("Réception de fichiers", "File reception"),
+        ["k.cePoste"] = ("Ce poste :", "This computer:"),
+        ["k.enAttente"] = ("En attente", "Waiting"),
+        ["k.annulerInfo"] = ("Annuler cette réception", "Cancel this reception"),
+        ["k.dossier"] = ("Dossier de réception", "Download folder"),
+        ["k.choisirDossier"] = ("Choisir le dossier", "Choose the folder"),
+        ["k.codeInfo"] = ("Le même code que sur le serveur de la salle", "The same code as on the room's server"),
+        ["k.accepter"] = ("Accepter les fichiers envoyés par le serveur", "Accept files sent by the server"),
+        ["k.parefeuInfo"] = ("Ouvre les ports UDP nécessaires (droits administrateur)", "Opens the required UDP ports (administrator rights)"),
+        ["k.recus"] = ("Fichiers reçus", "Received files"),
+        ["k.aucunRecu"] = ("Aucun fichier reçu pour l'instant", "No file received yet"),
+        ["k.dblClic"] = ("Double-clic : afficher dans l'explorateur", "Double-click: show in Explorer"),
+        ["k.msgPort"] = ("Impossible d'écouter le port {0} : {1}", "Cannot listen on port {0}: {1}"),
+        ["k.msgAnnuler"] = ("Annuler la réception en cours ?", "Cancel the current reception?"),
+        ["k.msgQuitter"] = ("Une réception est en cours. L'interrompre et quitter ?", "A reception is in progress. Interrupt it and quit?"),
+
+        // ----- Client : logique -----
+        ["cl.recherche"] = ("Recherche d'un serveur…", "Looking for a server…"),
+        ["cl.nonEntenduJournal"] = ("Le serveur ne reçoit pas les messages de ce poste : ouvrez le port UDP {0} en entrée dans le pare-feu du SERVEUR (bouton « Pare-feu » du serveur, en administrateur)",
+                                    "The server does not receive this computer's messages: open inbound UDP port {0} in the SERVER's firewall (server's “Firewall” button, as administrator)"),
+        ["cl.inventaire"] = ("Empreinte calculée pour {0} fichier(s) déjà présent(s) dans {1}", "Hash computed for {0} file(s) already in {1}"),
+        ["cl.serveurNonEntendu"] = ("{0} ({1}) — ne reçoit pas ce poste", "{0} ({1}) — does not hear this computer"),
+        ["cl.serveurIgnore"] = ("Serveur {0} ignoré : code de salle différent", "Server {0} ignored: different room code"),
+        ["cl.annoncesIgnorees"] = ("Annonces de {0} ignorées : code de salle différent", "Announcements from {0} ignored: different room code"),
+        ["cl.toutRecu"] = ("Tous les fichiers de cette diffusion ont été reçus", "All files of this broadcast have been received"),
+        ["cl.autrePool"] = ("Salle d'attente : le pool {0} est en cours pour d'autres postes", "Waiting room: pool {0} is running for other computers"),
+        ["cl.changeFichier"] = ("Le serveur a changé de fichier : abandon de l'attente", "The server moved to another file: giving up waiting"),
+        ["cl.dejaEnCours"] = ("« {0} » est déjà en cours d'envoi : en attente du fichier suivant", "“{0}” is already being sent: waiting for the next file"),
+        ["cl.pause"] = ("En pause : les fichiers annoncés sont ignorés", "Paused: announced files are ignored"),
+        ["cl.nonEntendu"] = ("Le serveur ne reçoit pas ce poste : son pare-feu bloque sans doute le port UDP {0}. Sur le serveur, cliquez sur « Ouvrir les ports dans le pare-feu » (réglages avancés).",
+                             "The server does not hear this computer: its firewall is probably blocking UDP port {0}. On the server, click “Open the ports in Windows Firewall” (advanced settings)."),
+        ["cl.pret"] = ("Prêt à recevoir", "Ready to receive"),
+        ["cl.dejaPresent"] = ("déjà présent (SHA-256 identique) : non reçu à nouveau", "already present (same SHA-256): not received again"),
+        ["cl.dejaPresentJournal"] = ("{0} est déjà présent et identique : pas de nouvelle réception", "{0} is already present and identical: not received again"),
+        ["cl.espace"] = ("espace disque insuffisant ({0} libres)", "not enough disk space ({0} free)"),
+        ["cl.orphelins"] = ("{0} ancien(s) udp-receiver resté(s) ouvert(s) arrêté(s) (ils bloquaient les ports)", "{0} leftover udp-receiver process(es) stopped (they were blocking the ports)"),
+        ["cl.introuvable"] = ("udp-receiver introuvable : {0}", "udp-receiver not found: {0}"),
+        ["cl.lancementKo"] = ("impossible de lancer udp-receiver : {0}", "cannot start udp-receiver: {0}"),
+        ["cl.reception"] = ("Réception de « {0} » ({1})", "Receiving “{0}” ({1})"),
+        ["cl.donnees"] = ("  (données {0})", "  ({0} data)"),
+        ["cl.cheminRefuse"] = ("Chemin « {0} » refusé (il sortirait du dossier de réception) : enregistré sous « {1} »",
+                               "Path “{0}” refused (it would leave the download folder): saved as “{1}”"),
+        ["cl.tropDonnees"] = ("plus de données que prévu", "more data than expected"),
+        ["cl.gzipInvalide"] = ("données compressées invalides", "invalid compressed data"),
+        ["cl.recu"] = ("Reçu : {0}  (SHA-256 {1}…)", "Received: {0}  (SHA-256 {1}…)"),
+        ["cl.attenteEmpreinte"] = ("en attente de l'empreinte du serveur", "waiting for the server's hash"),
+        ["cl.nonVerifieDirect"] = ("non vérifié (envoi direct)", "not verified (direct mode)"),
+        ["cl.nouvelEssai"] = ("udp-receiver s'est arrêté avant le début du transfert (code {0}{1}) : nouvel essai ({2}/3)", "udp-receiver stopped before the transfer started (code {0}{1}): retrying ({2}/3)"),
+        ["cl.annulee"] = ("réception annulée", "reception cancelled"),
+        ["cl.tailleIncorrecte"] = ("taille incorrecte ({0} au lieu de {1} octets)", "wrong size ({0} instead of {1} bytes)"),
+        ["cl.interrompu"] = ("transfert interrompu", "transfer interrupted"),
+        ["cl.shaOk"] = ("SHA-256 vérifié", "SHA-256 verified"),
+        ["cl.shaKo"] = ("empreinte SHA-256 différente de l'original : fichier supprimé", "SHA-256 differs from the original: file deleted"),
+        ["cl.shaAbsent"] = ("non vérifié (empreinte non reçue)", "not verified (hash not received)"),
+        ["cl.erreurSur"] = ("Erreur sur {0} : {1}", "Error on {0}: {1}"),
+        ["cl.serveurPerdu"] = ("Serveur perdu, recherche…", "Server lost, searching…"),
+        ["cl.erreurInterne"] = ("Erreur interne (envoi de l'état) : {0}", "Internal error (sending status): {0}"),
+
+        // ----- Rapport -----
+        ["r.titre"] = ("Rapport de diffusion", "Broadcast report"),
+        ["r.arretee"] = ("diffusion arrêtée manuellement", "broadcast stopped manually"),
+        ["r.terminee"] = ("diffusion terminée", "broadcast finished"),
+        ["r.pools"] = (" — mode pools", " — pool mode"),
+        ["r.verif"] = (" — vérification SHA-256", " — SHA-256 verification"),
+        ["r.direct"] = (" — mode direct (sans vérification)", " — direct mode (no verification)"),
+        ["r.debitMax"] = (" — débit max {0} Mbit/s", " — max rate {0} Mbit/s"),
+        ["r.debut"] = ("début", "start"), ["r.fin"] = ("fin", "end"), ["r.duree"] = ("durée totale", "total duration"),
+        ["r.servis"] = ("postes servis", "computers served"),
+        ["r.envoyesReseau"] = ("envoyés sur le réseau", "sent over the network"),
+        ["r.pourReel"] = ("pour {0} de données réelles", "for {0} of actual data"),
+        ["r.gain"] = (" — gain {0:0} %", " — {0:0} % saved"),
+        ["r.postes"] = ("Postes", "Computers"),
+        ["r.pool"] = ("Pool", "Pool"), ["r.poste"] = ("Poste", "Computer"), ["r.ip"] = ("IP", "IP"),
+        ["r.resultat"] = ("Résultat", "Result"), ["r.dernierEtat"] = ("Dernier état", "Last status"),
+        ["r.ralentissements"] = ("Ralentissements", "Slowdowns"), ["r.aucun"] = ("aucun", "none"),
+        ["r.aucunPoste"] = ("Aucun poste", "No computer"),
+        ["r.fichiers"] = ("Fichiers", "Files"), ["r.fichier"] = ("Fichier", "File"),
+        ["r.tailleReelle"] = ("Taille réelle", "Actual size"), ["r.envoyeReseau"] = ("Envoyé sur le réseau", "Sent over the network"),
+        ["r.gainCol"] = ("Gain", "Saved"), ["r.debutCol"] = ("Début", "Start"), ["r.finCol"] = ("Fin", "End"),
+        ["r.dureeCol"] = ("Durée", "Duration"), ["r.debitCol"] = ("Débit moyen", "Average rate"),
+        ["r.dejaPresent"] = ("Déjà présent", "Already present"), ["r.envoye"] = ("Envoyé", "Sent"), ["r.echec"] = ("Échec", "Failed"),
+        ["r.dejaPresentNote"] = ("(déjà présent)", "(already present)"),
+        ["r.ok"] = ("OK", "OK"), ["r.nonConcerne"] = ("Non concerné", "Not involved"), ["r.incomplet"] = ("Incomplet ({0}/{1})", "Incomplete ({0}/{1})"),
+        ["r.piedPage"] = ("Débit moyen calculé sur la taille réelle des fichiers. Généré par Udpcast GUI", "Average rate computed on the actual file size. Generated by Udpcast GUI"),
+        ["r.csvEntete"] = ("Type;Pool;Nom;IP;Taille réelle (octets);Envoyé sur le réseau (octets);Gain compression (%);Résultat;Détail;Début;Fin;Durée (s);Débit moyen (Mo/s);SHA-256",
+                           "Type;Pool;Name;IP;Actual size (bytes);Sent over network (bytes);Compression saving (%);Result;Detail;Start;End;Duration (s);Average rate (MB/s);SHA-256"),
+        ["r.csvDiffusion"] = ("Diffusion", "Broadcast"), ["r.csvFichier"] = ("Fichier", "File"), ["r.csvPoste"] = ("Poste", "Computer"),
+        ["r.csvArretee"] = ("Arrêtée", "Stopped"), ["r.csvTerminee"] = ("Terminée", "Finished"),
+    };
+}

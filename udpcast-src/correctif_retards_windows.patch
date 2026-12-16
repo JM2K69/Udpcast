@@ -1,0 +1,20 @@
+--- /home/claude/src/udpcast/senddata.c	2026-11-30 20:44:37.556672140 +0100
++++ udpcast-src/udpcast-20120424/senddata.c	2026-12-02 15:51:16.239561185 +0100
+@@ -915,8 +915,7 @@
+ 	    break;
+ 	}
+ 	if(nrWaited > 5){
+-#ifndef WINDOWS
+-	    /* on Cygwin, we would get too many of those messages... */
++	    /* Udpcast GUI : message conservé aussi sous Windows, il désigne les récepteurs en retard */
+ 	    udpc_flprintf("Timeout notAnswered=");
+ 	    udpc_printNotSet(sendst->rc.participantsDb, 
+ 			     rexmitSlice->answeredSet);
+@@ -928,7 +927,6 @@
+ 			  udpc_nrParticipants(sendst->rc.participantsDb),
+ 			  waitAverage);
+ 	    nrWaited=0;
+-#endif
+ 	}
+ 	nrWaited++;
+ 	if(rexmitSlice->rxmitId > config->retriesUntilDrop) {

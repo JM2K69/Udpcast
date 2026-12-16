@@ -1,0 +1,8 @@
+bin/
+obj/
+*.user
+.vs/
+publish/
+
+# Archives de version (à publier comme Releases GitHub)
+*.zip
