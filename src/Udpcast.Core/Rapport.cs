@@ -164,5 +164,13 @@ public sealed class Rapport
             ? e.Taille / (e.Fin.Value - e.Debut.Value).TotalSeconds / (1 << 20) : null;
 
     private static string E(string s) => WebUtility.HtmlEncode(s);
-    private static string Csv(string s) => s.Contains(';') || s.Contains('"') ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
+    /// <summary>
+    /// Cellule CSV. Les noms de postes et de fichiers viennent du réseau : un texte commençant par = + - @
+    /// serait exécuté comme une formule par Excel (injection CSV). Il est précédé d'une apostrophe.
+    /// </summary>
+    internal static string Csv(string s)
+    {
+        if (s.Length > 0 && s[0] is '=' or '+' or '-' or '@' or '\t' or '\r') s = "'" + s;
+        return s.Contains(';') || s.Contains('"') || s.Contains('\n') ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
+    }
 }

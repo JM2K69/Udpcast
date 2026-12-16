@@ -371,7 +371,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             EnvoyerAnnonce();
             VerifierProgrammation();
             if (EnCours) OutilsReseau.EmpecherVeille();
-            // Un client silencieux depuis 5 s est considéré hors ligne
+            // Un client silencieux depuis 10 s est considéré hors ligne
             Ui(() =>
             {
                 foreach (var c in Instantane())

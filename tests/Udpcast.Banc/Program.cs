@@ -129,6 +129,9 @@ foreach (var a in args)
 serveur.Ouvrir();
 
 var clients = new List<ClientReception>();
+// Une ancienne version différente est déjà sur le poste 1 : elle doit être remplacée après vérification
+Directory.CreateDirectory(Path.Combine(racine, "client1"));
+File.WriteAllText(Path.Combine(racine, "client1", "petit.iso"), "ancienne version");
 bool pools = args.Contains("pools");
 int nbClients = int.Parse(args.FirstOrDefault(a => a.All(char.IsDigit)) ?? "2");
 if (pools) { serveur.ModePools = true; serveur.TaillePool = 1; }
@@ -211,6 +214,9 @@ Console.WriteLine($"Historique client1 détails : {string.Join(" | ", clients[0]
 Console.WriteLine($"Rapport : {serveur.DernierRapport}");
 foreach (var c in serveur.Clients) Console.WriteLine($"Alerte {c.Poste} : « {c.Alerte} »");
 Console.WriteLine($"Historique client1 : {string.Join(", ", clients[0].Historique.Select(h => $"{h.Nom}={h.Etat}"))}");
+var partiels = Directory.EnumerateFiles(racine, "*" + ClientReception.ExtensionPartielle, SearchOption.AllDirectories).ToList();
+Console.WriteLine($"Fichiers partiels restants : {partiels.Count}");
+tout &= partiels.Count == 0;
 Console.WriteLine(tout ? "RÉSULTAT : OK" : "RÉSULTAT : ÉCHEC");
 foreach (var c in clients) c.Dispose();
 return tout ? 0 : 1;

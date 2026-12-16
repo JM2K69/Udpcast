@@ -37,6 +37,16 @@ Un fichier de 50 Go met le même temps pour 2 postes que pour 30 : il n'est envo
 
 Avec Visual Studio 2026 (requis pour .NET 10) : ouvrir `UdpcastGui.sln`, projet de démarrage Udpcast.Serveur ou Udpcast.Client.
 
+### Publier une version
+
+Pousser un tag de version : GitHub Actions (`.github/workflows/release.yml`) lance le banc de test, compile les
+deux .exe avec ce numéro de version et crée la Release (les deux .exe + un zip).
+
+```
+git tag v1.6.0
+git push origin v1.6.0
+```
+
 ## Utilisation en salle
 
 1. Sur chaque poste élève : lancer `UdpcastClient.exe` (la première fois, cliquer sur **Pare-feu** ou accepter la fenêtre du pare-feu Windows).

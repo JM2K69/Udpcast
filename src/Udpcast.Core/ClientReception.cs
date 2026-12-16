@@ -125,6 +125,7 @@ public sealed class ClientReception : Observable, IDisposable
         foreach (var chemin in Directory.EnumerateFiles(dossier, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
         {
             if (_fermeture.IsCancellationRequested || dossier != Dossier) return;
+            if (chemin.EndsWith(ExtensionPartielle, StringComparison.OrdinalIgnoreCase)) continue;   // réception en cours ou interrompue
             if (Courant?.Chemin == chemin || _cache.Lire(chemin) != null) continue;
             try
             {
@@ -185,7 +186,18 @@ public sealed class ClientReception : Observable, IDisposable
         }
     }
 
+    /// <summary>
+    /// Traiter est appelé par la boucle des annonces ET par Recevoir (nouvel essai) : sans verrou, deux appels
+    /// simultanés pouvaient lancer deux récepteurs pour le même fichier.
+    /// </summary>
+    private readonly object _verrouTraitement = new();
+
     private void Traiter(Annonce a)
+    {
+        lock (_verrouTraitement) TraiterSansVerrou(a);
+    }
+
+    private void TraiterSansVerrou(Annonce a)
     {
         _annonceCourante = a;
         VerifierEnAttente(a);
@@ -274,18 +286,29 @@ public sealed class ClientReception : Observable, IDisposable
             return;
         }
 
+        // Réception dans « nom.udpcast-part » : le fichier existant (ancienne version) n'est remplacé
+        // qu'une fois le nouveau reçu en entier et vérifié. Un échec ne le détruit donc plus.
+        string partiel = chemin + ExtensionPartielle;
         FileStream sortie;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(chemin)!);
             long existant = File.Exists(chemin) ? new FileInfo(chemin).Length : 0;
+            long partielExistant = File.Exists(partiel) ? new FileInfo(partiel).Length : 0;
             var lecteur = new DriveInfo(Path.GetPathRoot(chemin)!);
-            if (lecteur.AvailableFreeSpace + existant < a.Taille)
+            long libre = lecteur.AvailableFreeSpace + partielExistant;
+            if (libre < a.Taille)
             {
-                Echec(fichier, L.F("cl.espace", OutilsReseau.Taille(lecteur.AvailableFreeSpace)));
-                return;
+                if (libre + existant < a.Taille)
+                {
+                    Echec(fichier, L.F("cl.espace", OutilsReseau.Taille(lecteur.AvailableFreeSpace)));
+                    return;
+                }
+                // Pas la place pour garder l'ancienne version pendant la réception : elle est supprimée d'abord
+                File.Delete(chemin);
+                Journal?.Invoke(L.F("cl.ancienneSupprimee", nom));
             }
-            sortie = new FileStream(chemin, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
+            sortie = new FileStream(partiel, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
             sortie.SetLength(a.Taille);   // réserve la place d'un coup : moins de fragmentation
         }
         catch (Exception e)
@@ -316,7 +339,7 @@ public sealed class ClientReception : Observable, IDisposable
         catch (Exception e)
         {
             sortie.Dispose();
-            Supprimer(chemin);
+            Supprimer(partiel);
             Echec(fichier, L.F("cl.introuvable", e.Message));
             return;
         }
@@ -331,7 +354,7 @@ public sealed class ClientReception : Observable, IDisposable
         catch (Exception e)
         {
             sortie.Dispose();
-            Supprimer(chemin);
+            Supprimer(partiel);
             Echec(fichier, L.F("cl.lancementKo", e.Message));
             return;
         }
@@ -342,11 +365,31 @@ public sealed class ClientReception : Observable, IDisposable
         Statut = L.F("cl.reception", nom, OutilsReseau.Taille(a.Taille));
         Journal?.Invoke("> " + p.LigneDeCommande + (a.Compression != null ? L.F("cl.donnees", a.Compression) : ""));
 
-        _ = Task.Run(() => Recevoir(a, p, sortie, fichier));
+        _ = Task.Run(() => Recevoir(a, p, sortie, partiel, fichier));
+    }
+
+    /// <summary>Suffixe du fichier en cours de réception, renommé une fois reçu et vérifié.</summary>
+    public const string ExtensionPartielle = ".udpcast-part";
+
+    /// <summary>Remplace le fichier final par le fichier reçu et mémorise son empreinte. Faux si impossible.</summary>
+    private bool Finaliser(string partiel, FichierRecu fichier, string empreinte)
+    {
+        try
+        {
+            File.Move(partiel, fichier.Chemin, overwrite: true);
+            _cache.Ecrire(fichier.Chemin, empreinte);   // après le renommage : chemin et date définitifs
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Supprimer(partiel);
+            Echec(fichier, L.F("cl.renommageKo", e.Message));
+            return false;
+        }
     }
 
     /// <summary>Copie la sortie d'udp-receiver dans le fichier, en décompressant et en calculant le SHA-256.</summary>
-    private async Task Recevoir(Annonce a, ProcessusUdpcast p, FileStream sortie, FichierRecu fichier)
+    private async Task Recevoir(Annonce a, ProcessusUdpcast p, FileStream sortie, string partiel, FichierRecu fichier)
     {
         var chrono = new Chrono();
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -389,13 +432,12 @@ public sealed class ClientReception : Observable, IDisposable
         }
 
         int code = await p.Fin;
-        _recepteur = null;
+        lock (_verrouTraitement) _recepteur = null;
         p.Dispose();
 
         if (erreur == null && code == 0 && ecrits == a.Taille)
         {
             string empreinte = Convert.ToHexString(sha.GetHashAndReset());
-            _cache.Ecrire(fichier.Chemin, empreinte);   // le fichier est fermé : date de modification définitive
             Journal?.Invoke(L.F("cl.recu", fichier.Chemin, empreinte[..16]));
             if (a.Verification)
             {
@@ -405,10 +447,10 @@ public sealed class ClientReception : Observable, IDisposable
                     fichier.Pourcentage = 100;
                     fichier.Detail = L.T("cl.attenteEmpreinte");
                 });
-                lock (_enAttente) _enAttente.Add(new Verif(a.Session, a.Index, fichier, empreinte, DateTime.UtcNow));
+                lock (_enAttente) _enAttente.Add(new Verif(a.Session, a.Index, fichier, partiel, empreinte, DateTime.UtcNow));
                 if (_annonceCourante != null) VerifierEnAttente(_annonceCourante);
             }
-            else
+            else if (Finaliser(partiel, fichier, empreinte))
             {
                 Reussite(a.Session, fichier, L.T("cl.nonVerifieDirect"));
             }
@@ -417,29 +459,33 @@ public sealed class ClientReception : Observable, IDisposable
         {
             // udp-receiver s'est arrêté avant tout transfert (port occupé, erreur réseau…) : on réessaie
             // tant que le serveur annonce encore ce fichier, au lieu de laisser le serveur attendre ce poste.
-            Supprimer(fichier.Chemin);
+            Supprimer(partiel);
             Ui(() => Historique.Remove(fichier));
             Journal?.Invoke(L.F("cl.nouvelEssai", code, p.DerniereLigne != null ? $", « {p.DerniereLigne} »" : "", _essais + 1));
-            _dernierTraite = ("", -1);   // la prochaine annonce de ce fichier relancera la réception
-            Courant = null;
+            lock (_verrouTraitement)
+            {
+                _dernierTraite = ("", -1);   // la prochaine annonce de ce fichier relancera la réception
+                if (Courant == fichier) Courant = null;
+            }
             if (_annonceCourante != null) Traiter(_annonceCourante);
             return;
         }
         else
         {
-            Supprimer(fichier.Chemin);
+            Supprimer(partiel);
             string raison = _abandon ? L.T("cl.annulee")
                           : code == 0 ? L.F("cl.tailleIncorrecte", ecrits, a.Taille)
                           : L.T("cl.interrompu") + (p.DerniereLigne != null ? $" (udp-receiver : {p.DerniereLigne})" : $" (code {code})");
             Echec(fichier, erreur ?? raison);
         }
-        Courant = null;
+        // Une annonce a pu lancer la réception du fichier suivant entre-temps : on ne l'efface pas
+        lock (_verrouTraitement) if (Courant == fichier) Courant = null;
         MajStatut();
     }
 
     // ----- Vérification de l'empreinte -----
 
-    private sealed record Verif(string Session, int Index, FichierRecu Fichier, string Empreinte, DateTime Depuis);
+    private sealed record Verif(string Session, int Index, FichierRecu Fichier, string Partiel, string Empreinte, DateTime Depuis);
     private readonly List<Verif> _enAttente = new();
 
     /// <summary>Compare les fichiers reçus avec les empreintes publiées par le serveur dans ses annonces.</summary>
@@ -454,10 +500,12 @@ public sealed class ClientReception : Observable, IDisposable
                 {
                     traitees.Add(v);
                     if (string.Equals(attendue, v.Empreinte, StringComparison.OrdinalIgnoreCase))
-                        Reussite(v.Session, v.Fichier, L.T("cl.shaOk"));
+                    {
+                        if (Finaliser(v.Partiel, v.Fichier, v.Empreinte)) Reussite(v.Session, v.Fichier, L.T("cl.shaOk"));
+                    }
                     else
                     {
-                        Supprimer(v.Fichier.Chemin);
+                        Supprimer(v.Partiel);   // l'ancienne version éventuelle est conservée
                         Echec(v.Fichier, L.T("cl.shaKo"));
                     }
                 }
@@ -465,7 +513,7 @@ public sealed class ClientReception : Observable, IDisposable
                 {
                     // Le serveur a disparu sans publier l'empreinte : le fichier reste, non vérifié
                     traitees.Add(v);
-                    Reussite(v.Session, v.Fichier, L.T("cl.shaAbsent"));
+                    if (Finaliser(v.Partiel, v.Fichier, v.Empreinte)) Reussite(v.Session, v.Fichier, L.T("cl.shaAbsent"));
                 }
             }
             _enAttente.RemoveAll(traitees.Contains);

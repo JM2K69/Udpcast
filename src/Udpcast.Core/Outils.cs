@@ -215,17 +215,43 @@ public static class ExecutablesUdpcast
         if (!OperatingSystem.IsWindows())
             throw new FileNotFoundException($"{nomExe} introuvable (définir UDPCAST_BIN)");
 
-        using var flux = Assembly.GetExecutingAssembly().GetManifestResourceStream(nomSansExtension + ".exe")
-                         ?? throw new FileNotFoundException($"{nomExe} absent de l'application");
+        // Copie intégrée, lue une fois par processus (quelques centaines de Ko)
+        byte[] contenu;
+        lock (Integres)
+        {
+            if (!Integres.TryGetValue(nomExe, out contenu!))
+            {
+                using var flux = Assembly.GetExecutingAssembly().GetManifestResourceStream(nomSansExtension + ".exe")
+                                 ?? throw new FileNotFoundException($"{nomExe} absent de l'application");
+                contenu = new byte[flux.Length];
+                flux.ReadExactly(contenu);
+                Integres[nomExe] = contenu;
+            }
+        }
+        byte[] empreinte = System.Security.Cryptography.SHA256.HashData(contenu);
         string dossier = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                                      "UdpcastGui", "bin", flux.Length.ToString());
+                                      "UdpcastGui", "bin", Convert.ToHexString(empreinte)[..16]);
         Directory.CreateDirectory(dossier);
         string cible = Path.Combine(dossier, nomExe);
-        if (!File.Exists(cible) || new FileInfo(cible).Length != flux.Length)
+        // %LOCALAPPDATA% est modifiable par l'utilisateur (et par tout programme qu'il lance) : la copie
+        // extraite est vérifiée par son SHA-256 à chaque lancement, et réécrite si elle a été modifiée.
+        if (!CopieIntacte(cible, empreinte))
         {
-            using var sortie = File.Create(cible);
-            flux.CopyTo(sortie);
+            try { File.WriteAllBytes(cible, contenu); }
+            catch (IOException) when (CopieIntacte(cible, empreinte)) { }   // une autre instance vient de l'écrire
         }
         return cible;
+    }
+
+    private static readonly Dictionary<string, byte[]> Integres = new();
+
+    private static bool CopieIntacte(string chemin, byte[] empreinte)
+    {
+        try
+        {
+            using var f = new FileStream(chemin, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return System.Security.Cryptography.SHA256.HashData(f).AsSpan().SequenceEqual(empreinte);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 }

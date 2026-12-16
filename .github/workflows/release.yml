@@ -1,0 +1,63 @@
+# Publie une Release GitHub à chaque tag de version poussé :
+#   git tag v1.6.0
+#   git push origin v1.6.0
+# Le numéro du tag (sans le « v ») devient la version des deux applications.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write   # créer la Release et y joindre les fichiers
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # historique complet : notes de version depuis le tag précédent
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Tag « ${{ github.ref_name }} » : attendu vX.Y.Z" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Banc de test (chemins, annonces, compression)
+        shell: pwsh
+        run: |
+          dotnet run --project tests/Udpcast.Banc -c Release -- chemins
+          dotnet run --project tests/Udpcast.Banc -c Release -- annonce
+          if ($LASTEXITCODE -ne 0) { throw "banc annonce" }
+          dotnet run --project tests/Udpcast.Banc -c Release -- fuite
+          if ($LASTEXITCODE -ne 0) { throw "banc fuite" }
+
+      - name: Compilation
+        shell: pwsh
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          foreach ($p in 'Udpcast.Serveur', 'Udpcast.Client') {
+            dotnet publish "src/$p" -c Release -o publish -p:Version=$v
+            if ($LASTEXITCODE -ne 0) { throw "échec de compilation de $p" }
+          }
+          Compress-Archive -Path publish/UdpcastServeur.exe, publish/UdpcastClient.exe, README.md `
+                           -DestinationPath "UdpcastGui-$v.zip"
+          Get-ChildItem publish/*.exe, *.zip | Format-Table Name, Length
+
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          gh release create '${{ github.ref_name }}' `
+            publish/UdpcastServeur.exe publish/UdpcastClient.exe "UdpcastGui-$v.zip" `
+            --title "UdpcastGui $v" --generate-notes

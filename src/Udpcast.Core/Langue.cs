@@ -345,6 +345,8 @@ public static class L
         ["cl.pret"] = ("Prêt à recevoir", "Ready to receive"),
         ["cl.dejaPresent"] = ("déjà présent (SHA-256 identique) : non reçu à nouveau", "already present (same SHA-256): not received again"),
         ["cl.dejaPresentJournal"] = ("{0} est déjà présent et identique : pas de nouvelle réception", "{0} is already present and identical: not received again"),
+        ["cl.ancienneSupprimee"] = ("{0} : pas assez de place pour garder l'ancienne version pendant la réception, elle est supprimée", "{0}: not enough space to keep the old version during reception, it was deleted"),
+        ["cl.renommageKo"] = ("fichier reçu mais impossible de remplacer l'ancien ({0})", "file received but the old one could not be replaced ({0})"),
         ["cl.espace"] = ("espace disque insuffisant ({0} libres)", "not enough disk space ({0} free)"),
         ["cl.orphelins"] = ("{0} ancien(s) udp-receiver resté(s) ouvert(s) arrêté(s) (ils bloquaient les ports)", "{0} leftover udp-receiver process(es) stopped (they were blocking the ports)"),
         ["cl.introuvable"] = ("udp-receiver introuvable : {0}", "udp-receiver not found: {0}"),

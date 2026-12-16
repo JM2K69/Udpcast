@@ -71,9 +71,9 @@ public sealed record Annonce(
     string? Compression = null,        // "gzip" si les données sont compressées pendant l'envoi
     bool Verification = false,         // le serveur fournira l'empreinte SHA-256 du fichier
     string? SessionEmpreintes = null,  // session à laquelle se rapportent les empreintes ci-dessous
-    Dictionary<int, string>? Empreintes = null, // index du fichier -> SHA-256 (hexadécimal)
-    string[]? Vus = null,
-    string? RendezVous = null); // adresse multicast de rendez-vous d'udpcast (null = broadcast)    // postes dont le serveur reçoit les états : un client absent de la liste n'est pas entendu
+    Dictionary<int, string>? Empreintes = null, // index du fichier -> SHA-256 (hexadécimal), fichier annoncé et précédents seulement
+    string[]? Vus = null,               // postes dont le serveur reçoit les états : un client absent de la liste n'est pas entendu
+    string? RendezVous = null);         // adresse multicast de rendez-vous d'udpcast (null = broadcast)
 
 /// <summary>Message envoyé par un client (unicast vers le serveur) environ une fois par seconde.</summary>
 public sealed record EtatClient(
