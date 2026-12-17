@@ -66,8 +66,8 @@
             <!-- ===== Colonne gauche : fichiers, postes, actions ===== -->
             <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="3*" MinHeight="120" />
-                    <RowDefinition Height="2*" MinHeight="120" />
+                    <RowDefinition Height="*" MinHeight="110" />
+                    <RowDefinition Height="*" MinHeight="130" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
@@ -110,6 +110,9 @@
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <!-- sans cela la ligne prend la largeur du nom complet : taille et bouton sortent de la carte -->
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Moins}, ConverterParameter=14}" />
                                         <Setter Property="AutomationProperties.Name" Value="{Binding Nom}" />
                                         <Setter Property="AutomationProperties.HelpText" Value="{Binding Etat}" />
                                     </Style>
@@ -239,6 +242,7 @@
                                         <Setter Property="MinHeight" Value="0" />
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                         <Setter Property="ToolTip" Value="{Binding Resume}" />
+                                        <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Moins}, ConverterParameter=14}" />
                                         <Setter Property="AutomationProperties.Name" Value="{Binding NomAccessible}" />
                                     </Style>
                                 </ListBox.ItemContainerStyle>

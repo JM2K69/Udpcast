@@ -7,6 +7,7 @@
     <w:Inverse x:Key="Inverse" />
     <w:Visible x:Key="Visible" />
     <w:Attenuer x:Key="Attenuer" />
+    <w:Moins x:Key="Moins" />
 
     <!-- Couleurs d'état des postes : fixes, indépendantes de la couleur d'accentuation de Windows
          (un accent gris rendait « en cours » identique à « hors ligne ») -->

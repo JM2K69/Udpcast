@@ -185,6 +185,8 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Moins}, ConverterParameter=14}" />
                                 <Setter Property="AutomationProperties.Name" Value="{Binding Nom}" />
                                 <Setter Property="AutomationProperties.HelpText" Value="{Binding EtatTexte}" />
                                 <Setter Property="ToolTip" Value="{DynamicResource T.k.dblClic}" />

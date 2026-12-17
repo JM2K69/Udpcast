@@ -24,6 +24,19 @@ public sealed class Visible : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>
+/// Largeur moins une marge (ConverterParameter). Sert à caler la largeur des lignes de liste sur celle de la liste :
+/// le modèle de ListBox du thème Fluent laisse le défilement horizontal actif, et une ligne au nom très long
+/// s'élargissait alors au-delà de la carte (taille et bouton de retrait invisibles).
+/// </summary>
+public sealed class Moins : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is double d && double.TryParse(parameter as string, NumberStyles.Float, CultureInfo.InvariantCulture, out var m)
+            ? Math.Max(0, d - m) : DependencyProperty.UnsetValue;
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>true → opacité réduite (élément terminé, grisé), false → opacité normale.</summary>
 public sealed class Attenuer : IValueConverter
 {
