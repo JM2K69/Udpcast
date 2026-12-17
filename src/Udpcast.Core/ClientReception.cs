@@ -107,6 +107,7 @@ public sealed class ClientReception : Observable, IDisposable
     {
         L.Changee += Retraduire;
         OuvrirEcoute();
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += CartesChangees;
         // Thread dédié, prioritaire : l'état part chaque seconde même si le poste est très chargé
         // (réception, décompression, écriture disque), sinon le serveur croirait le poste déconnecté.
         new Thread(BoucleEtat) { Name = "Udpcast - état", IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
@@ -136,13 +137,23 @@ public sealed class ClientReception : Observable, IDisposable
         if (calcules > 0) Journal?.Invoke(L.F("cl.inventaire", calcules, dossier));
     }
 
+    /// <summary>Carte réseau branchée, débranchée ou reconfigurée : l'abonnement au groupe est refait.</summary>
+    private void CartesChangees(object? sender, EventArgs e)
+    {
+        if (!Interface.EstAuto || _fermeture.IsCancellationRequested) return;
+        try { OuvrirEcoute(); }
+        catch (SocketException ex) { Journal?.Invoke(L.F("cl.erreurInterne", ex.Message)); }
+    }
+
     private void OuvrirEcoute()
     {
         _ecoute?.Dispose();
         var s = new UdpClient(AddressFamily.InterNetwork) { ExclusiveAddressUse = false };
         s.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
         s.Client.Bind(new IPEndPoint(IPAddress.Any, Constantes.PortAnnonces));
-        s.JoinMulticastGroup(IPAddress.Parse(Constantes.GroupeControle), Interface.Ip);
+        // « Automatique » : abonnement sur chaque carte. Avec 0.0.0.0, Windows n'abonne que la carte de sa route
+        // par défaut, et un serveur joignable par une autre carte n'était jamais entendu.
+        OutilsReseau.RejoindreGroupe(s, IPAddress.Parse(Constantes.GroupeControle), Interface);
         _ecoute = s;
         _ = Task.Run(() => BoucleAnnonces(s));
     }
@@ -159,17 +170,17 @@ public sealed class ClientReception : Observable, IDisposable
             switch (Json.Decoder<Annonce>(r.Buffer, 'A', _cle, out var a))
             {
                 case Decodage.Valide when a != null:
-                    _serveur = new IPEndPoint(r.RemoteEndPoint.Address, Constantes.PortEtats);
+                    if (!Suivre(a, r.RemoteEndPoint.Address)) break;
                     _derniereAnnonce = DateTime.UtcNow;
                     if (!ServeurTrouve) _trouveDepuis = DateTime.UtcNow;
                     ServeurTrouve = true;
-                    ServeurTexte = $"{a.NomServeur} ({r.RemoteEndPoint.Address})";
+                    ServeurTexte = $"{a.NomServeur} ({_serveur!.Address})";
                     // Le serveur publie la liste des postes qu'il entend : si on n'y est pas après
                     // quelques secondes, nos états ne lui parviennent pas (pare-feu du serveur, le plus souvent)
                     bool entendu = a.Vus?.Contains(NomPoste, StringComparer.OrdinalIgnoreCase) ?? true;
                     NonEntendu = !entendu && (DateTime.UtcNow - _trouveDepuis).TotalSeconds > 6;
                     if (NonEntendu)
-                        ServeurTexte = L.F("cl.serveurNonEntendu", a.NomServeur, r.RemoteEndPoint.Address);
+                        ServeurTexte = L.F("cl.serveurNonEntendu", a.NomServeur, _serveur!.Address);
                     Traiter(a);
                     break;
                 case Decodage.MauvaisCode:
@@ -184,6 +195,49 @@ public sealed class ClientReception : Observable, IDisposable
                     break;
             }
         }
+    }
+
+    // ----- Serveur suivi -----
+
+    private string? _suiviCle;          // IdServeur (ou IP pour un ancien serveur) du serveur suivi
+    private DateTime _suiviVu;
+    private bool _suiviActif;           // le serveur suivi a une diffusion en cours
+    private DateTime _autreSignale = DateTime.MinValue;
+
+    /// <summary>
+    /// Décide si l'annonce doit être suivie. Deux serveurs avec le même code de salle (deux salles voisines
+    /// sans code) envoyaient le client de l'un à l'autre, ce qui annulait les réceptions. Désormais le client
+    /// reste avec son serveur tant qu'il l'entend ; il n'en change que pour rejoindre une diffusion qui démarre
+    /// alors que le sien est inactif, et jamais pendant une réception ou une vérification.
+    /// </summary>
+    private bool Suivre(Annonce a, IPAddress source)
+    {
+        string cle = a.IdServeur ?? source.ToString();
+        var maintenant = DateTime.UtcNow;
+        bool vivant = _suiviCle != null && (maintenant - _suiviVu).TotalSeconds < 5;
+        bool actif = a.Etat != EtatsAnnonce.Inactif;
+        if (vivant && cle != _suiviCle)
+        {
+            bool occupe;
+            lock (_enAttente) occupe = _recepteur != null || _enAttente.Count > 0 || _suiviActif;
+            if (occupe || !actif)
+            {
+                if ((maintenant - _autreSignale).TotalSeconds >= 60)
+                {
+                    _autreSignale = maintenant;
+                    Journal?.Invoke(L.F("cl.autreServeur", a.NomServeur, source));
+                }
+                return false;
+            }
+            Journal?.Invoke(L.F("cl.changeServeur", a.NomServeur, source));
+        }
+        // Un serveur en « Automatique » émet par chacune de ses cartes : on garde l'adresse du premier contact
+        if (cle != _suiviCle || !vivant || _serveur == null)
+            _serveur = new IPEndPoint(source, Constantes.PortEtats);
+        _suiviCle = cle;
+        _suiviVu = maintenant;
+        _suiviActif = actif;
+        return true;
     }
 
     /// <summary>
@@ -228,6 +282,21 @@ public sealed class ClientReception : Observable, IDisposable
             _recepteur.Arreter();
             return;
         }
+        // Transfert commencé, mais le serveur annonce autre chose depuis un moment (envoi interrompu côté serveur :
+        // fichier modifié, erreur de lecture, « Arrêter ») : sans données, udp-receiver attendrait sans fin et
+        // le serveur attendrait ce poste pour le fichier suivant.
+        if (_recepteur != null && _commence && cle != _dernierTraite)
+        {
+            _autreAnnonceDepuis ??= DateTime.UtcNow;
+            if (!_abandon && (DateTime.UtcNow - _autreAnnonceDepuis.Value).TotalSeconds > DelaiFinEnvoi)
+            {
+                _raisonAbandon = L.T("cl.envoiInterrompu");
+                _abandon = true;
+                _recepteur.Arreter();
+            }
+            return;
+        }
+        _autreAnnonceDepuis = null;
 
         if (_recepteur != null || !Actif || cle == _dernierTraite) { MajStatut(); return; }
 
@@ -361,6 +430,7 @@ public sealed class ClientReception : Observable, IDisposable
         _recepteur = p;
         _commence = false;
         _abandon = false;
+        _raisonAbandon = null;
         Courant = fichier;
         Statut = L.F("cl.reception", nom, OutilsReseau.Taille(a.Taille));
         Journal?.Invoke("> " + p.LigneDeCommande + (a.Compression != null ? L.F("cl.donnees", a.Compression) : ""));
@@ -394,6 +464,7 @@ public sealed class ClientReception : Observable, IDisposable
         var chrono = new Chrono();
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long ecrits = 0;
+        bool premiereDonnee = true;
         string? erreur = null;
         try
         {
@@ -404,8 +475,11 @@ public sealed class ClientReception : Observable, IDisposable
             while ((n = await entree.ReadAsync(tampon)) > 0)
             {
                 if (ecrits + n > a.Taille) { erreur = L.T("cl.tropDonnees"); break; }
-                if (!_commence)
+                if (premiereDonnee)
                 {
+                    // _commence a souvent déjà été mis à vrai par la progression d'udp-receiver : l'état affiché
+                    // ne dépend donc que des données réellement reçues (il restait « connexion » toute la réception)
+                    premiereDonnee = false;
                     _commence = true;
                     Ui(() => fichier.Etat = EtatsClient.Reception);
                 }
@@ -431,6 +505,9 @@ public sealed class ClientReception : Observable, IDisposable
             await sortie.DisposeAsync();
         }
 
+        // On a cessé de lire (trop de données, flux gzip invalide…) : udp-receiver, bloqué sur sa sortie,
+        // ne se terminerait jamais et le poste resterait « en réception » pour la suite de la diffusion.
+        if (erreur != null) p.Arreter();
         int code = await p.Fin;
         lock (_verrouTraitement) _recepteur = null;
         p.Dispose();
@@ -473,7 +550,7 @@ public sealed class ClientReception : Observable, IDisposable
         else
         {
             Supprimer(partiel);
-            string raison = _abandon ? L.T("cl.annulee")
+            string raison = _abandon ? _raisonAbandon ?? L.T("cl.annulee")
                           : code == 0 ? L.F("cl.tailleIncorrecte", ecrits, a.Taille)
                           : L.T("cl.interrompu") + (p.DerniereLigne != null ? $" (udp-receiver : {p.DerniereLigne})" : $" (code {code})");
             Echec(fichier, erreur ?? raison);
@@ -554,6 +631,14 @@ public sealed class ClientReception : Observable, IDisposable
     private string? _dernierMessageErreur;
     private DateTime _dateErreur;
 
+    /// <summary>Secondes pendant lesquelles le serveur peut annoncer autre chose avant qu'une réception commencée soit abandonnée.</summary>
+    public int DelaiFinEnvoi { get; set; } = 10;
+    private DateTime? _autreAnnonceDepuis;
+
+    /// <summary>Secondes sans annonce du serveur avant d'abandonner une réception en cours.</summary>
+    public int DelaiServeurMuet { get; set; } = 30;
+    private volatile string? _raisonAbandon;
+
     /// <summary>Envoie l'état du client au serveur toutes les secondes.</summary>
     private void BoucleEtat()
     {
@@ -565,6 +650,15 @@ public sealed class ClientReception : Observable, IDisposable
                 {
                     ServeurTrouve = false;
                     ServeurTexte = L.T("cl.serveurPerdu");
+                }
+                // Serveur éteint, débranché ou planté pendant un transfert : udp-receiver attendrait sans fin
+                // (son option --receive-timeout est sans effet sous Windows). On l'arrête, avec un message clair.
+                if (_recepteur is ProcessusUdpcast r && !_abandon
+                    && (DateTime.UtcNow - _derniereAnnonce).TotalSeconds > DelaiServeurMuet)
+                {
+                    _raisonAbandon = L.F("cl.serveurMuet", DelaiServeurMuet);
+                    _abandon = true;
+                    r.Arreter();
                 }
                 if (_annonceCourante != null) VerifierEnAttente(_annonceCourante);   // délai d'attente des empreintes
                 EnvoyerEtat();
@@ -624,6 +718,7 @@ public sealed class ClientReception : Observable, IDisposable
 
     public void Dispose()
     {
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= CartesChangees;
         _fermeture.Cancel();
         _recepteur?.Arreter();
         _ecoute?.Dispose();

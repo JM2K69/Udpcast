@@ -63,6 +63,51 @@ public static class OutilsReseau
     }
 
     /// <summary>
+    /// Adresses IPv4 des cartes actives qui acceptent le multicast (boucle locale exclue).
+    /// En mode « Automatique », le canal de contrôle écoute et émet sur chacune d'elles : sinon Windows n'en
+    /// utilise qu'une, celle de sa route par défaut, souvent une carte virtuelle (Hyper-V, VirtualBox, VPN).
+    /// </summary>
+    public static List<IPAddress> AdressesMulticast()
+    {
+        var liste = new List<IPAddress>();
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || !ni.SupportsMulticast
+                    || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (var a in ni.GetIPProperties().UnicastAddresses)
+                    if (a.Address.AddressFamily == AddressFamily.InterNetwork && !liste.Contains(a.Address))
+                        liste.Add(a.Address);
+            }
+        }
+        catch (NetworkInformationException) { }
+        return liste;
+    }
+
+    /// <summary>
+    /// Abonne la socket au groupe multicast : sur la carte choisie, ou en « Automatique » sur toutes les cartes.
+    /// Renvoie le nombre d'abonnements réussis.
+    /// </summary>
+    public static int RejoindreGroupe(UdpClient s, IPAddress groupe, InterfaceReseau itf)
+    {
+        if (!itf.EstAuto)
+        {
+            s.JoinMulticastGroup(groupe, itf.Ip);
+            return 1;
+        }
+        int n = 0;
+        foreach (var ip in AdressesMulticast())
+        {
+            // Une carte qui a plusieurs adresses n'accepte qu'un abonnement : les suivants échouent, sans conséquence
+            try { s.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership, new MulticastOption(groupe, ip)); n++; }
+            catch (SocketException) { }
+        }
+        if (n == 0) { s.JoinMulticastGroup(groupe); n = 1; }   // aucune carte trouvée : choix de Windows
+        return n;
+    }
+
+    /// <summary>
     /// Adresse IP locale que Windows utilise pour joindre <paramref name="distante"/> (carte « en face » du serveur).
     /// Aucun paquet n'est envoyé : connecter une socket UDP suffit à choisir la route.
     /// </summary>

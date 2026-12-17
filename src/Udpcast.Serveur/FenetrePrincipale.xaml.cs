@@ -179,6 +179,10 @@ public partial class FenetrePrincipale : Window
             MessageBox.Show(L.T("s.msgAucunClient"),
                             Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
             return;
+        if (_serveur.AutreServeur is string autre &&
+            MessageBox.Show(L.F("s.msgAutreServeur", autre),
+                            Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
         if (string.IsNullOrWhiteSpace(_serveur.CodeSalle) &&
             MessageBox.Show(L.T("s.msgSansCode"),
                             Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)

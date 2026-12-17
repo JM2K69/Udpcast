@@ -12,14 +12,41 @@ public sealed class FichierDiffusion : Observable
     {
         Chemin = Path.GetFullPath(chemin);
         Nom = string.IsNullOrEmpty(relatif) ? Path.GetFileName(Chemin) : relatif.Replace('\\', '/');
-        Taille = new FileInfo(Chemin).Length;
+        var fi = new FileInfo(Chemin);
+        Taille = fi.Length;
+        _dateModification = fi.LastWriteTimeUtc;
         L.Changee += () => Notifier(null);
+    }
+
+    private DateTime _dateModification;
+
+    /// <summary>
+    /// Relit la taille et la date du fichier sur le disque (il a pu changer depuis son ajout : VM redémarrée,
+    /// image régénérée). Renvoie vrai s'il a changé. La taille annoncée aux clients doit être la taille réelle,
+    /// sinon tous les postes rejettent le fichier.
+    /// </summary>
+    public bool Actualiser()
+    {
+        try
+        {
+            var fi = new FileInfo(Chemin);
+            if (!fi.Exists || (fi.Length == Taille && fi.LastWriteTimeUtc == _dateModification)) return false;
+            _dateModification = fi.LastWriteTimeUtc;
+            if (fi.Length != Taille)
+            {
+                Taille = fi.Length;
+                Notifier(nameof(Taille));
+                Notifier(nameof(TailleTexte));
+            }
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     public string Chemin { get; }
     /// <summary>Nom transmis aux clients : nom du fichier, ou chemin relatif s'il vient d'un dossier.</summary>
     public string Nom { get; }
-    public long Taille { get; }
+    public long Taille { get; private set; }
     public string TailleTexte => OutilsReseau.Taille(Taille);
 
     private string _etat = L.T("sv.enFile");

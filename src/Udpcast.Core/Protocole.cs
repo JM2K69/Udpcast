@@ -73,7 +73,8 @@ public sealed record Annonce(
     string? SessionEmpreintes = null,  // session à laquelle se rapportent les empreintes ci-dessous
     Dictionary<int, string>? Empreintes = null, // index du fichier -> SHA-256 (hexadécimal), fichier annoncé et précédents seulement
     string[]? Vus = null,               // postes dont le serveur reçoit les états : un client absent de la liste n'est pas entendu
-    string? RendezVous = null);         // adresse multicast de rendez-vous d'udpcast (null = broadcast)
+    string? RendezVous = null,          // adresse multicast de rendez-vous d'udpcast (null = broadcast)
+    string? IdServeur = null);          // identifiant de l'instance du serveur (un serveur émet sur plusieurs cartes, donc plusieurs IP)
 
 /// <summary>Message envoyé par un client (unicast vers le serveur) environ une fois par seconde.</summary>
 public sealed record EtatClient(
