@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:w="clr-namespace:Udpcast.Wpf"
         Title="{DynamicResource T.k.titreFenetre}"
-        Width="820" Height="780" MinWidth="640" MinHeight="640"
+        Width="820" Height="780" MinWidth="640" MinHeight="680"
         WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
@@ -18,7 +18,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="2*" MinHeight="130" />
+            <RowDefinition Height="2*" MinHeight="80" />
             <!-- Journal : replié il ne prend que sa ligne ; ouvert, il partage la place avec l'historique -->
             <RowDefinition>
                 <RowDefinition.Style>
@@ -148,11 +148,15 @@
                           SelectedItem="{Binding Interface}" DisplayMemberPath="Libelle"
                           IsEnabled="{Binding EnReception, Converter={StaticResource Inverse}}" />
 
-                <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,12,0,0">
-                    <TextBlock Text="{DynamicResource T.c.codeSalle}" VerticalAlignment="Center" Margin="0,0,8,0"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <TextBox Width="220" Text="{Binding CodeSalle, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="{DynamicResource T.c.codeSalle}"
-                             ToolTip="{DynamicResource T.k.codeInfo}" />
+                <!-- Code de salle : même présentation que sur le serveur (libellé au-dessus, aide à côté) -->
+                <StackPanel Grid.Row="2" Grid.ColumnSpan="3">
+                    <TextBlock Style="{StaticResource Etiquette}" Margin="0,12,0,4" Text="{DynamicResource T.c.codeSalle}" />
+                    <DockPanel>
+                        <TextBox DockPanel.Dock="Left" Width="260" Text="{Binding CodeSalle, UpdateSourceTrigger=LostFocus}"
+                                 AutomationProperties.Name="{DynamicResource T.c.codeSalle}" ToolTip="{DynamicResource T.k.codeInfo}" />
+                        <TextBlock Style="{StaticResource Secondaire}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   Text="{DynamicResource T.k.codeAide}" />
+                    </DockPanel>
                 </StackPanel>
 
                 <WrapPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,14,0,0">

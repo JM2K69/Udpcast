@@ -178,7 +178,7 @@ public sealed class ClientConnu : Observable
     /// <summary>Le poste a reçu tous les fichiers de la diffusion en cours.</summary>
     public bool Servi { get => _servi; set { if (Changer(ref _servi, value)) { Notifier(nameof(PoolTexte)); MajResume(); } } }
 
-    public string PoolTexte => Pool == 0 ? "" : Servi ? $"Pool {Pool} ✓" : $"Pool {Pool}";
+    public string PoolTexte => Pool == 0 ? "" : Servi ? L.F("s.groupe", Pool) + " ✓" : L.F("s.groupe", Pool);
 
     // ----- Retards signalés par udp-sender -----
 
