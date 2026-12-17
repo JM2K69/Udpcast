@@ -66,7 +66,7 @@
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="32" Text="&#xE896;"
                                    Foreground="{DynamicResource AccentFillColorDefaultBrush}" Margin="0,0,16,0" />
-                        <Button DockPanel.Dock="Right" Click="Annuler" VerticalAlignment="Center" ToolTip="{DynamicResource T.k.annulerInfo}">
+                        <Button DockPanel.Dock="Right" Click="Annuler" VerticalAlignment="Center" ToolTip="{DynamicResource T.k.annulerInfo}" AutomationProperties.Name="{DynamicResource T.k.annulerInfo}">
                             <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE711;" />
                         </Button>
                         <StackPanel VerticalAlignment="Center">
@@ -105,7 +105,7 @@
 
                 <TextBlock Style="{StaticResource Etiquette}" Margin="0,0,0,4" Text="{DynamicResource T.k.dossier}" />
                 <DockPanel Grid.Row="1" IsEnabled="{Binding EnReception, Converter={StaticResource Inverse}}">
-                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="ChoisirDossier" ToolTip="{DynamicResource T.k.choisirDossier}">
+                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="ChoisirDossier" ToolTip="{DynamicResource T.k.choisirDossier}" AutomationProperties.Name="{DynamicResource T.k.choisirDossier}">
                         <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE8B7;" />
                     </Button>
                     <TextBox Text="{Binding Dossier, UpdateSourceTrigger=LostFocus}" />
@@ -126,13 +126,13 @@
                 <WrapPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,14,0,0">
                     <CheckBox Content="{DynamicResource T.k.accepter}" IsChecked="{Binding Actif}"
                               VerticalAlignment="Center" Margin="0,0,16,0" />
-                    <Button Click="OuvrirDossier" Margin="0,0,8,0">
+                    <Button Click="OuvrirDossier" Margin="0,0,8,0" AutomationProperties.Name="{DynamicResource T.c.ouvrirDossier}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE838;" Margin="0,0,6,0" />
                             <TextBlock Text="{DynamicResource T.c.ouvrirDossier}" />
                         </StackPanel>
                     </Button>
-                    <Button Click="PareFeu" ToolTip="{DynamicResource T.k.parefeuInfo}">
+                    <Button Click="PareFeu" ToolTip="{DynamicResource T.k.parefeuInfo}" AutomationProperties.Name="{DynamicResource T.c.parefeu}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE83D;" Margin="0,0,6,0" />
                             <TextBlock Text="{DynamicResource T.c.parefeu}" />

@@ -128,15 +128,34 @@ public sealed class ClientConnu : Observable
     /// <summary>Pourcentage affiché à droite pendant une réception, sinon vide.</summary>
     public string PourcentageTexte => Etat == EtatsClient.Reception ? $"{Pourcentage:0} %" : "";
 
+    /// <summary>
+    /// État en un ou deux mots, affiché dans la ligne : l'information ne passe pas que par la couleur de la pastille
+    /// (daltonisme, lecteur d'écran). Pendant une réception : le pourcentage.
+    /// </summary>
+    public string EtatCourt => Categorie switch
+    {
+        "horsligne" => L.T("s.legHors"),
+        "erreur" => L.T("s.legErreur"),
+        "lent" => PourcentageTexte.Length > 0 ? $"{L.T("s.legLent")} · {PourcentageTexte}" : L.T("s.legLent"),
+        "actif" => PourcentageTexte.Length > 0 ? PourcentageTexte : L.T("s.legCours"),
+        "pause" => L.T("s.legPause"),
+        _ => L.T("s.legPret"),
+    };
+
+    /// <summary>Nom lu par les lecteurs d'écran pour la ligne : poste, état, fichier et alerte.</summary>
+    public string NomAccessible => $"{Poste}, {Resume.Replace('\n', ' ')}";
+
     private void MajResume()
     {
         Notifier(nameof(Categorie));
         Notifier(nameof(Resume));
         Notifier(nameof(PourcentageTexte));
+        Notifier(nameof(EtatCourt));
+        Notifier(nameof(NomAccessible));
     }
 
     private double _pourcentage;
-    public double Pourcentage { get => _pourcentage; set { if (Changer(ref _pourcentage, value)) Notifier(nameof(PourcentageTexte)); } }
+    public double Pourcentage { get => _pourcentage; set { if (Changer(ref _pourcentage, value)) { Notifier(nameof(PourcentageTexte)); Notifier(nameof(EtatCourt)); } } }
 
     private bool _enLigne = true;
     public bool EnLigne { get => _enLigne; set { if (Changer(ref _enLigne, value)) MajResume(); } }

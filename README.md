@@ -22,6 +22,10 @@ Un fichier de 50 Go met le même temps pour 2 postes que pour 30 : il n'est envo
 - **Débit maximum** appliqué par l'application elle-même (en plus de la limite d'udpcast).
 - **Fichiers déjà présents** : chaque poste mémorise l'empreinte de ses fichiers (`%APPDATA%\UdpcastGui\empreintes-client.json`) et signale au serveur ceux qu'il a déjà ; ils ne sont pas renvoyés, et un fichier présent sur tous les postes est sauté. Le serveur calcule l'empreinte des fichiers dès leur ajout, en tâche de fond.
 - **Diffusion programmée** à une date et une heure (l'application reste ouverte, le PC ne se met pas en veille), ou lancement par `UdpcastServeur.exe --diffuser` depuis le Planificateur de tâches de Windows.
+  Avec `--diffuser`, l'application diffuse la liste enregistrée, écrit le rapport et un journal (`journal-….txt`) dans
+  `Documents\Udpcast\Rapports`, puis se ferme avec un code de sortie : **0** tout a été envoyé, **1** diffusion incomplète
+  ou liste vide, **2** serveur impossible à démarrer (port déjà utilisé, par exemple par une instance restée ouverte).
+  En mode pools, la diffusion se termine quand plus aucun poste n'attend depuis 10 minutes.
 - **Rapport de fin** HTML + CSV dans `Documents\Udpcast\Rapports` : résultat par poste et par fichier, durées, débits, empreintes.
 - **Poste lent signalé** : les postes qui font attendre l'émetteur (pertes, pare-feu, disque, câble) apparaissent en orange dans la liste des clients et dans le rapport ; pourcentage de paquets renvoyés affiché pendant l'envoi.
 - **Français / English** : sélecteur de langue en haut à droite des deux applications (interface, messages, rapport). Tous les textes sont dans `src/Udpcast.Core/Langue.cs`, en français et en anglais côte à côte.

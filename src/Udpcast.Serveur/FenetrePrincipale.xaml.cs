@@ -13,6 +13,22 @@ public partial class FenetrePrincipale : Window
 {
     private readonly ServeurDiffusion _serveur;
     private readonly ObservableCollection<string> _journal = new();
+    /// <summary>Tout le journal de la session (l'affichage n'en garde que 1000 lignes), écrit sur disque en mode --diffuser.</summary>
+    private readonly List<string> _journalComplet = new();
+
+    /// <summary>« UdpcastServeur.exe --diffuser » : lancement sans surveillance (Planificateur de tâches).</summary>
+    private readonly bool _automatique =
+        Environment.GetCommandLineArgs().Any(a => a.Equals("--diffuser", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Fichiers enregistrés mais introuvables au démarrage (partage pas encore monté, clé USB retirée) :
+    /// gardés dans les réglages pour ne pas être perdus à la fermeture.
+    /// </summary>
+    private readonly List<ElementEnregistre> _introuvables = new();
+
+    /// <summary>Carte enregistrée absente au démarrage (adaptateur USB débranché) : gardée tant qu'on n'en choisit pas une autre.</summary>
+    private string? _carteAbsente;
+    private bool _ouvertureKo;
 
     public FenetrePrincipale()
     {
@@ -43,15 +59,27 @@ public partial class FenetrePrincipale : Window
             IgnorerPresents = reglages.IgnorerPresents,
             RendezVousMulticast = reglages.RendezVousMulticast,
         };
-        if (reglages.Elements != null)
-            foreach (var el in reglages.Elements) _serveur.AjouterFichier(el.Chemin, el.Relatif);
-        else
-            foreach (var f in reglages.Fichiers) _serveur.AjouterFichier(f);
+        if (!string.IsNullOrEmpty(reglages.InterfaceIp) && _serveur.Interface.EstAuto)
+        {
+            _carteAbsente = reglages.InterfaceIp;
+            Journaliser(L.F("s.carteAbsente", reglages.InterfaceIp));
+        }
+        var elements = reglages.Elements ?? reglages.Fichiers.Select(f => new ElementEnregistre { Chemin = f }).ToList();
+        foreach (var el in elements)
+        {
+            if (System.IO.File.Exists(el.Chemin)) _serveur.AjouterFichier(el.Chemin, el.Relatif);
+            else
+            {
+                _introuvables.Add(el);
+                Journaliser(L.F("s.fichierIntrouvable", el.Chemin));
+            }
+        }
         _serveur.Journal += Journaliser;
         // La programmation est enregistrée dès qu'elle change (y compris quand elle se déclenche)
         _serveur.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ServeurDiffusion.Programmation)) Dispatcher.InvokeAsync(Sauver);
+            if (e.PropertyName == nameof(ServeurDiffusion.Interface)) _carteAbsente = null;   // choix fait à la main
         };
         DataContext = _serveur;
         ListeJournal.ItemsSource = _journal;
@@ -68,15 +96,13 @@ public partial class FenetrePrincipale : Window
             Sauver();
         });
 
-        // « UdpcastServeur.exe --diffuser » : diffuse la liste enregistrée dès l'ouverture
-        // (pratique depuis le Planificateur de tâches de Windows)
-        if (Environment.GetCommandLineArgs().Any(a => a.Equals("--diffuser", StringComparison.OrdinalIgnoreCase)))
-            Loaded += async (_, _) =>
-            {
-                await Task.Delay(5000);   // laisse aux clients le temps de se signaler
-                Journaliser(L.T("s.lancementAuto"));
-                await _serveur.DiffuserAsync();
-            };
+        // « UdpcastServeur.exe --diffuser » : diffuse la liste enregistrée dès l'ouverture, puis ferme l'application
+        // (Planificateur de tâches de Windows : une instance restée ouverte empêcherait le lancement du lendemain)
+        if (_automatique)
+        {
+            _serveur.FinSalleVide = TimeSpan.FromMinutes(10);   // mode pools : personne ne cliquera sur « Arrêter »
+            Loaded += async (_, _) => await DiffusionAutomatique();
+        }
 
         // Programmation mémorisée : reprise si elle est encore à venir
         ChoixDate.SelectedDate = DateTime.Today;
@@ -99,16 +125,50 @@ public partial class FenetrePrincipale : Window
         }
         catch (SocketException e)
         {
-            MessageBox.Show(L.F("s.msgPortOccupe", Constantes.PortEtats, e.Message),
-                            Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            _ouvertureKo = true;
+            if (_automatique)
+                Journaliser(L.F("s.msgPortOccupe", Constantes.PortEtats, e.Message));   // pas de fenêtre bloquante sans surveillance
+            else
+                MessageBox.Show(L.F("s.msgPortOccupe", Constantes.PortEtats, e.Message),
+                                Title, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    /// <summary>
+    /// Lancement par --diffuser : diffuse, enregistre le journal à côté des rapports, puis quitte avec un code
+    /// lisible par le Planificateur de tâches : 0 = tout envoyé, 1 = diffusion incomplète ou liste vide, 2 = serveur
+    /// impossible à démarrer (port déjà utilisé, par exemple par une instance restée ouverte).
+    /// </summary>
+    private async Task DiffusionAutomatique()
+    {
+        int code;
+        if (_ouvertureKo) code = 2;
+        else
+        {
+            await Task.Delay(5000);   // laisse aux clients le temps de se signaler
+            Journaliser(L.T("s.lancementAuto"));
+            await _serveur.DiffuserAsync();
+            code = _serveur.DerniereDiffusionReussie ? 0 : 1;
+        }
+        Journaliser(L.F("s.finAuto", code));
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);   // les lignes en attente sont écrites
+        try
+        {
+            System.IO.Directory.CreateDirectory(_serveur.DossierRapports);
+            var fichier = System.IO.Path.Combine(_serveur.DossierRapports, $"journal-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            lock (_journalComplet) System.IO.File.WriteAllLines(fichier, _journalComplet, new System.Text.UTF8Encoding(true));
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
+        Application.Current.Shutdown(code);
     }
 
     private void Journaliser(string message)
     {
         Dispatcher.InvokeAsync(() =>
         {
-            _journal.Add($"{DateTime.Now:HH:mm:ss}  {message}");
+            string ligne = $"{DateTime.Now:HH:mm:ss}  {message}";
+            lock (_journalComplet) _journalComplet.Add(ligne);
+            _journal.Add(ligne);
             while (_journal.Count > 1000) _journal.RemoveAt(0);
             ListeJournal.ScrollIntoView(_journal[^1]);
         });
@@ -146,7 +206,15 @@ public partial class FenetrePrincipale : Window
         if (ListeFichiers.SelectedItem is FichierDiffusion f) _serveur.Fichiers.Remove(f);
     }
 
-    private void Vider(object sender, RoutedEventArgs e) => _serveur.Fichiers.Clear();
+    private void Vider(object sender, RoutedEventArgs e)
+    {
+        int n = _serveur.Fichiers.Count + _introuvables.Count;
+        if (n == 0) return;
+        string question = L.F("s.msgVider", n) + (_serveur.EstProgramme ? "\n\n" + L.T("s.msgViderProgramme") : "");
+        if (MessageBox.Show(question, Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        _serveur.Fichiers.Clear();
+        _introuvables.Clear();
+    }
 
     private void SurvolDepot(object sender, DragEventArgs e)
     {
@@ -253,7 +321,7 @@ public partial class FenetrePrincipale : Window
     private void Sauver() => Reglages.Sauver("serveur", new ReglagesServeur
     {
         Langue = L.Langue,
-        InterfaceIp = _serveur.Interface.EstAuto ? null : _serveur.Interface.Ip.ToString(),
+        InterfaceIp = _serveur.Interface.EstAuto ? _carteAbsente : _serveur.Interface.Ip.ToString(),
         PortBase = _serveur.PortBase,
         DebitMbits = _serveur.DebitMbits,
         AttendreTousLesClients = _serveur.AttendreTousLesClients,
@@ -270,7 +338,9 @@ public partial class FenetrePrincipale : Window
         IgnorerPresents = _serveur.IgnorerPresents,
         RendezVousMulticast = _serveur.RendezVousMulticast,
         Programmation = _serveur.Programmation,
-        Elements = _serveur.Fichiers.Select(f => new ElementEnregistre { Chemin = f.Chemin, Relatif = f.Nom }).ToList(),
+        Elements = _serveur.Fichiers.Select(f => new ElementEnregistre { Chemin = f.Chemin, Relatif = f.Nom })
+                                    .Concat(_introuvables.Where(i => !_serveur.Fichiers.Any(f => string.Equals(f.Chemin, i.Chemin, StringComparison.OrdinalIgnoreCase))))
+                                    .ToList(),
     });
 
     protected override void OnClosing(CancelEventArgs e)

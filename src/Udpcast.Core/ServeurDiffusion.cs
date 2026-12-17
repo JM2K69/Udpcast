@@ -597,8 +597,17 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     /// </summary>
     public async Task DiffuserAsync()
     {
-        if (EnCours || Fichiers.Count == 0) return;
+        if (EnCours) return;
+        DerniereDiffusionReussie = false;
+        if (Fichiers.Count == 0)
+        {
+            // Diffusion programmée ou « --diffuser » sur une liste vide : on le dit, au lieu de ne rien faire
+            Statut = L.T("sv.listeVide");
+            Journal?.Invoke(Statut);
+            return;
+        }
         EnCours = true;
+        bool toutReussi = true;
         _diffusion = new CancellationTokenSource();
         var jeton = _diffusion.Token;
         var liste = Fichiers.ToList();
@@ -618,6 +627,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                 sessionNormale = NouvelleSession();
                 await DiffuserListe(sessionNormale, liste, null, 0, jeton);
                 await AttendreFinClients(null, jeton);
+                toutReussi = liste.All(f => f.Reussi);
             }
             else
             {
@@ -625,6 +635,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                 for (int numero = 1; !jeton.IsCancellationRequested; numero++)
                 {
                     var membres = await SalleAttente(numero, jeton);
+                    if (membres == null) break;   // fin automatique : salle d'attente vide (lancement programmé)
                     PoolCourant = numero;
                     foreach (var m in membres) m.Pool = numero;
                     var noms = membres.Select(m => m.Poste).ToArray();
@@ -639,7 +650,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                     {
                         m.Servi = m.Session == session && m.Reussis >= liste.Count;
                         if (m.Servi) servis++;
-                        else m.Pool = 0;   // échec : le poste retourne en salle d'attente
+                        else { m.Pool = 0; toutReussi = false; }   // échec : le poste retourne en salle d'attente
                         rapport.AjouterPoste(m.Poste, m.Ip, numero, m.Session == session ? m.Reussis : 0, m.Etat, alerte: m.Alerte);
                     }
                     Journal?.Invoke(L.F("sv.poolTermine", numero, servis, membres.Count));
@@ -652,6 +663,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             Annoncer(AnnonceInactive());
             EnAttenteDeDepart = false;
             PoolCourant = 0;
+            DerniereDiffusionReussie = toutReussi && !jeton.IsCancellationRequested;
             Statut = jeton.IsCancellationRequested ? L.T("sv.arretee") : L.T("sv.terminee");
             Journal?.Invoke(Statut);
 
@@ -693,10 +705,24 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         }
     }
 
-    /// <summary>Attend que X postes soient prêts (ou le délai écoulé) et renvoie les membres du pool.</summary>
-    private async Task<List<ClientConnu>> SalleAttente(int numero, CancellationToken jeton)
+    /// <summary>
+    /// Mode pools : fin de la diffusion quand plus aucun poste n'attend depuis ce délai (null = jamais, l'enseignant
+    /// clique sur « Arrêter »). Sert au lancement par le Planificateur de tâches, où personne n'est là pour arrêter.
+    /// Un pool incomplet part aussi après ce délai.
+    /// </summary>
+    public TimeSpan? FinSalleVide { get; set; }
+
+    /// <summary>Résultat de la dernière diffusion : tous les fichiers envoyés (et, en mode pools, tous les postes servis).</summary>
+    public bool DerniereDiffusionReussie { get; private set; }
+
+    /// <summary>
+    /// Attend que X postes soient prêts (ou le délai écoulé) et renvoie les membres du pool,
+    /// ou null si la diffusion doit se terminer (<see cref="FinSalleVide"/>).
+    /// </summary>
+    private async Task<List<ClientConnu>?> SalleAttente(int numero, CancellationToken jeton)
     {
         Ui(() => { foreach (var f in Fichiers) f.Reinitialiser(); PourcentageGlobal = 0; });
+        var videDepuis = DateTime.UtcNow;
         while (true)
         {
             var clients = Instantane();
@@ -715,6 +741,20 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             {
                 Journal?.Invoke(L.F("sv.delaiPool", numero, enAttente.Count));
                 return enAttente;
+            }
+            if (FinSalleVide is TimeSpan fin)
+            {
+                if (enAttente.Count > 0 && DateTime.UtcNow - enAttente[0].EnAttenteDepuis!.Value >= fin)
+                {
+                    Journal?.Invoke(L.F("sv.delaiPool", numero, enAttente.Count));
+                    return enAttente;
+                }
+                if (enAttente.Count > 0) videDepuis = DateTime.UtcNow;
+                else if (DateTime.UtcNow - videDepuis >= fin)
+                {
+                    Journal?.Invoke(L.F("sv.finSalleVide", OutilsReseau.Duree(fin)));
+                    return null;
+                }
             }
             await Task.Delay(1000, jeton);
         }
