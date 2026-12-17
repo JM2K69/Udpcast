@@ -14,20 +14,21 @@ Un fichier de 50 Go met le même temps pour 2 postes que pour 30 : il n'est envo
 
 - Glisser-déposer de fichiers ou de **dossiers entiers** (bouton « Dossier ») : l'arborescence est recréée à l'identique sur les postes, par exemple pour une VM exportée de Hyper-V. Les chemins reçus sont nettoyés et ne peuvent pas sortir du dossier de réception. Tous types de fichiers, tailles > 4 Go.
 - Les clients se signalent tout seuls au serveur : liste des postes en ligne, état et progression de chacun.
-- Démarrage de l'envoi : quand tous les clients en ligne sont prêts, dès N récepteurs, après un délai, ou à la main (« Démarrer maintenant »).
-- **Mode pools** : salle d'attente. Dès que X postes sont prêts, une session démarre pour eux ; le serveur attend ensuite les X suivants, etc. Un pool incomplet peut partir après un délai. Les postes en échec retournent en salle d'attente.
+- Démarrage de l'envoi : quand tous les postes en ligne sont prêts, dès N postes prêts, après un délai, ou à la main (« Démarrer maintenant », qui vaut aussi pour les fichiers suivants de la diffusion).
+- **Mode pools** : salle d'attente. Dès que X postes sont prêts, une session démarre pour eux ; le serveur attend ensuite les X suivants, etc. Un pool incomplet peut partir après un délai. Les postes en échec retournent en salle d'attente. « Arrêter » en salle d'attente termine normalement la diffusion ; arrêté pendant un envoi, le rapport indique ce que chaque poste du pool interrompu a reçu.
 - **Code de salle** : annonces et états signés (HMAC-SHA256). Un serveur ou un client qui n'a pas le même code est ignoré.
 - **Vérification SHA-256** : l'empreinte est calculée pendant l'envoi et pendant la réception (pas de relecture des 15 Go) ; un fichier différent de l'original est supprimé.
 - **Compression gzip sur plusieurs cœurs** (façon pigz : morceaux de 4 Mo compressés en parallèle), profils Aucune / Rapide (gzip 1) / Équilibré (gzip 6) / Maximal (gzip 9), nombre de cœurs réglable. Le client décompresse sans réglage.
 - **Débit maximum** appliqué par l'application elle-même (en plus de la limite d'udpcast).
 - **Fichiers déjà présents** : chaque poste mémorise l'empreinte de ses fichiers (`%APPDATA%\UdpcastGui\empreintes-client.json`) et signale au serveur ceux qu'il a déjà ; ils ne sont pas renvoyés, et un fichier présent sur tous les postes est sauté. Le serveur calcule l'empreinte des fichiers dès leur ajout, en tâche de fond.
-- **Diffusion programmée** à une date et une heure (l'application reste ouverte, le PC ne se met pas en veille), ou lancement par `UdpcastServeur.exe --diffuser` depuis le Planificateur de tâches de Windows.
+- **Diffusion programmée** à une date et une heure (l'application reste ouverte, le PC ne se met pas en veille ; la fermer demande confirmation), ou lancement par `UdpcastServeur.exe --diffuser` depuis le Planificateur de tâches de Windows.
   Avec `--diffuser`, l'application diffuse la liste enregistrée, écrit le rapport et un journal (`journal-….txt`) dans
   `Documents\Udpcast\Rapports`, puis se ferme avec un code de sortie : **0** tout a été envoyé, **1** diffusion incomplète
   ou liste vide, **2** serveur impossible à démarrer (Udpcast Serveur déjà ouvert sur le poste, ou port utilisé par un autre logiciel).
   En mode pools, la diffusion se termine quand plus aucun poste n'attend depuis 10 minutes.
 - **Rapport de fin** HTML + CSV dans `Documents\Udpcast\Rapports` : résultat par poste et par fichier, durées, débits, empreintes.
 - **Poste lent signalé** : les postes qui font attendre l'émetteur à plusieurs reprises (pertes, pare-feu, disque, câble) apparaissent en orange dans la liste des postes et dans le rapport ; les attentes des 10 premières secondes de chaque fichier, normales, ne comptent pas. Pourcentage de paquets renvoyés affiché pendant l'envoi.
+- **Postes élèves** : ils ne se mettent pas en veille pendant une réception ; sans serveur trouvé au bout de quelques secondes, le client affiche les vérifications à faire.
 - **Une seule instance** de chaque application par poste : un second lancement ramène la fenêtre déjà ouverte.
 - **Clavier** : sur le serveur, Ctrl+O ajoute des fichiers, Ctrl+Maj+O un dossier, Suppr retire le fichier sélectionné, F5 lance la diffusion ; sur le client, Entrée affiche le fichier reçu sélectionné dans l'Explorateur.
 - **Français / English** : sélecteur de langue en haut à droite des deux applications (interface, messages, rapport). Tous les textes sont dans `src/Udpcast.Core/Langue.cs`, en français et en anglais côte à côte.

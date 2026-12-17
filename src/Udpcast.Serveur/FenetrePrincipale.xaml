@@ -209,7 +209,7 @@
                         </DockPanel>
                         <WrapPanel DockPanel.Dock="Top" Margin="0,-6,0,8">
                             <WrapPanel.Resources>
-                                <Style TargetType="Ellipse"><Setter Property="Width" Value="7" /><Setter Property="Height" Value="7" /><Setter Property="Margin" Value="0,0,4,0" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
+                                <Style TargetType="Ellipse"><Setter Property="Width" Value="9" /><Setter Property="Height" Value="9" /><Setter Property="Margin" Value="0,0,4,0" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource Secondaire}"><Setter Property="Margin" Value="0,0,10,0" /></Style>
                             </WrapPanel.Resources>
                             <Ellipse Fill="{DynamicResource SystemFillColorSuccessBrush}" /><TextBlock Text="{DynamicResource T.s.legPret}" />
@@ -255,7 +255,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <Ellipse Width="9" Height="9" Margin="0,0,8,0" VerticalAlignment="Center">
+                                            <Ellipse Width="11" Height="11" Margin="0,0,8,0" VerticalAlignment="Center">
                                                 <Ellipse.Style>
                                                     <Style TargetType="Ellipse">
                                                         <Setter Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
@@ -412,13 +412,13 @@
                         <TextBlock Style="{StaticResource TitreCarte}" Text="{DynamicResource T.s.reglages}" Margin="0,0,0,2" />
 
                         <TextBlock Style="{StaticResource Etiquette}" Text="{DynamicResource T.c.codeSalle}" />
-                        <TextBox Text="{Binding CodeSalle, UpdateSourceTrigger=PropertyChanged}"
+                        <TextBox Text="{Binding CodeSalle, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource T.c.codeSalle}"
                                  ToolTip="{DynamicResource T.s.codeInfo}" />
                         <TextBlock Style="{StaticResource Secondaire}" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Text="{DynamicResource T.s.codeAide}" />
 
                         <TextBlock Style="{StaticResource Etiquette}" Text="{DynamicResource T.c.carte}" />
-                        <ComboBox x:Name="ChoixInterface" HorizontalAlignment="Stretch"
+                        <ComboBox x:Name="ChoixInterface" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource T.c.carte}"
                                   SelectedItem="{Binding Interface}" DisplayMemberPath="Libelle" />
 
                         <TextBlock Style="{StaticResource Etiquette}" Text="{DynamicResource T.s.destinataires}" />
@@ -427,7 +427,7 @@
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                             <RadioButton Content="{DynamicResource T.s.parPools}" GroupName="Mode" VerticalAlignment="Center"
                                          IsChecked="{Binding ModePools}" />
-                            <TextBox Width="64" Margin="6,0" Text="{Binding TaillePool, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox Width="64" Margin="6,0" Text="{Binding TaillePool, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource T.s.nomTaillePool}"
                                      IsEnabled="{Binding ModePools}" />
                             <TextBlock Text="{DynamicResource T.s.postes}" VerticalAlignment="Center" />
                         </StackPanel>
@@ -438,7 +438,7 @@
                                        Text="{DynamicResource T.s.poolsAide}" />
                             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                                 <TextBlock Text="{DynamicResource T.s.poolIncomplet}" VerticalAlignment="Center" />
-                                <TextBox Width="64" Margin="6,0" Text="{Binding AttentePool, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBox Width="64" Margin="6,0" Text="{Binding AttentePool, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource T.s.poolIncomplet}" />
                                 <TextBlock Text="{DynamicResource T.s.secondesJamais}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
@@ -451,21 +451,21 @@
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
                                 <RadioButton Content="{DynamicResource T.s.des}" GroupName="Depart" VerticalAlignment="Center"
                                              IsChecked="{Binding AttendreTousLesClients, Converter={StaticResource Inverse}}" />
-                                <TextBox Width="64" Margin="6,0" Text="{Binding MinRecepteurs, UpdateSourceTrigger=PropertyChanged}"
+                                <TextBox Width="64" Margin="6,0" Text="{Binding MinRecepteurs, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource T.s.nomMinRecepteurs}"
                                          IsEnabled="{Binding AttendreTousLesClients, Converter={StaticResource Inverse}}" />
                                 <TextBlock Text="{DynamicResource T.s.recepteurs}" VerticalAlignment="Center" />
                             </StackPanel>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                             <TextBlock Text="{DynamicResource T.s.auPlusTard}" VerticalAlignment="Center" />
-                            <TextBox Width="56" Margin="6,0" Text="{Binding AttenteMax, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBox Width="56" Margin="6,0" Text="{Binding AttenteMax, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource T.s.auPlusTard}" />
                             <TextBlock Text="s" VerticalAlignment="Center" />
                         </StackPanel>
 
                         <TextBlock Style="{StaticResource Etiquette}" Text="{DynamicResource T.s.programmer}" Margin="0,14,0,4" />
                         <StackPanel Orientation="Horizontal">
-                            <DatePicker x:Name="ChoixDate" Width="150" />
-                            <TextBox x:Name="ChoixHeure" Width="70" Margin="8,0" ToolTip="{DynamicResource T.s.heureInfo}" />
+                            <DatePicker x:Name="ChoixDate" Width="150" AutomationProperties.Name="{DynamicResource T.s.nomDate}" />
+                            <TextBox x:Name="ChoixHeure" Width="70" Margin="8,0" ToolTip="{DynamicResource T.s.heureInfo}" AutomationProperties.Name="{DynamicResource T.s.heureInfo}" />
                             <Button x:Name="BoutonProgrammer" Content="{DynamicResource T.s.programmerBouton}" Click="Programmer" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Secondaire}" TextWrapping="Wrap" Margin="0,6,0,0"
@@ -477,7 +477,7 @@
                                     <Run Text="{DynamicResource T.s.debit}" />
                                     <Run Text="{Binding DebitMbits, Mode=OneWay}" /><Run Text=" Mbit/s" />
                                 </TextBlock>
-                                <Slider Minimum="10" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True"
+                                <Slider Minimum="10" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource T.s.debit}"
                                         Value="{Binding DebitMbits}" />
                                 <TextBlock Style="{StaticResource Secondaire}" TextWrapping="Wrap"
                                            Text="{DynamicResource T.s.debitAide}" />
@@ -486,7 +486,7 @@
                                           IsEnabled="{Binding ModeDirect, Converter={StaticResource Inverse}}"
                                           ToolTip="{DynamicResource T.s.presentsInfo}" />
                                 <TextBlock Style="{StaticResource Etiquette}" Text="{DynamicResource T.s.compression}" />
-                                <ComboBox x:Name="ChoixProfil" HorizontalAlignment="Stretch"
+                                <ComboBox x:Name="ChoixProfil" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource T.s.compression}"
                                           SelectedValuePath="Key" DisplayMemberPath="Value"
                                           SelectedValue="{Binding Profil}"
                                           IsEnabled="{Binding ModeDirect, Converter={StaticResource Inverse}}"
@@ -496,14 +496,14 @@
 
                                 <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                                     <TextBlock Text="{DynamicResource T.s.portBase}" VerticalAlignment="Center" />
-                                    <TextBox Width="80" Margin="8,0" Text="{Binding PortBase, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBox Width="80" Margin="8,0" Text="{Binding PortBase, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource T.s.portBase}" />
                                 </StackPanel>
                                 <CheckBox Content="{DynamicResource T.s.direct}" Margin="0,8,0,0"
                                           IsChecked="{Binding ModeDirect}"
                                           ToolTip="{DynamicResource T.s.directInfo}" />
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
                                     <TextBlock Text="{DynamicResource T.s.coeurs}" VerticalAlignment="Center" />
-                                    <TextBox Width="56" Margin="8,0" Text="{Binding Coeurs, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Width="56" Margin="8,0" Text="{Binding Coeurs, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource T.s.coeurs}"
                                              ToolTip="{DynamicResource T.s.coeursInfo}" />
                                     <TextBlock Style="{StaticResource Secondaire}" VerticalAlignment="Center">
                                         <Run Text="{DynamicResource T.s.coeursAide1}" /> <Run Text="{x:Static core:ServeurDiffusion.CoeursDisponiblesTexte}" /> <Run Text="{DynamicResource T.s.coeursAide2}" />

@@ -392,6 +392,14 @@ public partial class FenetrePrincipale : Window
             _ = FermerApresArret();
             return;
         }
+        // La programmation n'a lieu que si l'application reste ouverte : fermer par réflexe l'annulerait sans bruit
+        if (!_serveur.EnCours && _serveur.Programmation is DateTime prog && !_automatique &&
+            MessageBox.Show(L.F("s.msgQuitterProgramme", prog), Title,
+                            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        {
+            e.Cancel = true;
+            return;
+        }
         Sauver();
         _serveur.Dispose();
         base.OnClosing(e);

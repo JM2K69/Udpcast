@@ -118,6 +118,7 @@ public sealed class ClientReception : Observable, IDisposable
     public void Ouvrir()
     {
         L.Changee += Retraduire;
+        _rechercheDepuis = DateTime.UtcNow;
         OuvrirEcoute();
         System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += CartesChangees;
         // Thread dédié, prioritaire : l'état part chaque seconde même si le poste est très chargé
@@ -184,8 +185,10 @@ public sealed class ClientReception : Observable, IDisposable
                 case Decodage.Valide when a != null:
                     if (!Suivre(a, r.RemoteEndPoint.Address)) break;
                     _derniereAnnonce = DateTime.UtcNow;
-                    if (!ServeurTrouve) _trouveDepuis = DateTime.UtcNow;
+                    bool nouveau = !ServeurTrouve;
+                    if (nouveau) _trouveDepuis = DateTime.UtcNow;
                     ServeurTrouve = true;
+                    if (nouveau) MajStatut();   // remplace les pistes « aucun serveur trouvé »
                     ServeurTexte = $"{a.NomServeur} ({_serveur!.Address})";
                     // Le serveur publie la liste des postes qu'il entend : si on n'y est pas après
                     // quelques secondes, nos états ne lui parviennent pas (pare-feu du serveur, le plus souvent)
@@ -324,6 +327,8 @@ public sealed class ClientReception : Observable, IDisposable
     {
         if (Courant != null || Bloque) return;
         Statut = !Actif ? L.T("cl.pause")
+               : !ServeurTrouve ? (DateTime.UtcNow - _rechercheDepuis > DelaiAideRecherche
+                                   ? L.F("cl.aucunServeur", (int)DelaiAideRecherche.TotalSeconds) : L.T("cl.attenteServeur"))
                : NonEntendu ? L.F("cl.nonEntendu", Constantes.PortEtats)
                : _annonceCourante?.Message is { Length: > 0 } m ? L.Choisir(m)
                : L.T("cl.pret");
@@ -647,6 +652,11 @@ public sealed class ClientReception : Observable, IDisposable
     public int DelaiFinEnvoi { get; set; } = 10;
     private DateTime? _autreAnnonceDepuis;
 
+    /// <summary>Délai sans serveur avant d'afficher des pistes de dépannage.</summary>
+    public static readonly TimeSpan DelaiAideRecherche = TimeSpan.FromSeconds(12);
+    private DateTime _rechercheDepuis = DateTime.UtcNow;
+    private bool _aideRechercheDonnee;
+
     /// <summary>Secondes sans annonce du serveur avant d'abandonner une réception en cours.</summary>
     public int DelaiServeurMuet { get; set; } = 30;
     private volatile string? _raisonAbandon;
@@ -661,6 +671,7 @@ public sealed class ClientReception : Observable, IDisposable
                 if (ServeurTrouve && (DateTime.UtcNow - _derniereAnnonce).TotalSeconds > 5)
                 {
                     ServeurTrouve = false;
+                    _rechercheDepuis = DateTime.UtcNow;
                     ServeurTexte = L.T("cl.serveurPerdu");
                 }
                 // Serveur éteint, débranché ou planté pendant un transfert : udp-receiver attendrait sans fin
@@ -673,6 +684,19 @@ public sealed class ClientReception : Observable, IDisposable
                     r.Arreter();
                 }
                 if (_annonceCourante != null) VerifierEnAttente(_annonceCourante);   // délai d'attente des empreintes
+                // Réception ou vérification en cours : le poste ne doit pas se mettre en veille (diffusion de nuit,
+                // personne ne touche les postes) ; chaque appel repousse la mise en veille automatique
+                bool verification;
+                lock (_enAttente) verification = _enAttente.Count > 0;
+                if (Courant != null || verification) OutilsReseau.EmpecherVeille();
+                // Aucun serveur depuis un moment : l'état propose des pistes au lieu de « Recherche… » sans fin
+                if (!ServeurTrouve && !Bloque)
+                {
+                    bool longue = DateTime.UtcNow - _rechercheDepuis > DelaiAideRecherche;
+                    if (longue && !_aideRechercheDonnee) Journal?.Invoke(L.F("cl.aucunServeur", (int)DelaiAideRecherche.TotalSeconds));
+                    _aideRechercheDonnee = longue;
+                    MajStatut();
+                }
                 EnvoyerEtat();
             }
             catch (Exception e)

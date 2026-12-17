@@ -632,6 +632,12 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         }
         EnCours = true;
         bool toutReussi = true;
+        _minForce = null;
+        // Mode pools : membres du pool en cours d'envoi (null en salle d'attente). Un arrêt en salle d'attente est la
+        // fin normale d'une diffusion par pools ; un arrêt pendant un envoi, une vraie interruption.
+        List<ClientConnu>? poolEnCours = null;
+        string sessionPool = "";
+        int numeroPool = 0;
         _diffusion = new CancellationTokenSource();
         var jeton = _diffusion.Token;
         var liste = Fichiers.ToList();
@@ -661,11 +667,13 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                     var membres = await SalleAttente(numero, jeton);
                     if (membres == null) break;   // fin automatique : salle d'attente vide (lancement programmé)
                     PoolCourant = numero;
+                    _minForce = null;   // un départ forcé ne vaut que pour son pool
                     foreach (var m in membres) m.Pool = numero;
                     var noms = membres.Select(m => m.Poste).ToArray();
                     Journal?.Invoke(L.F("sv.pool", numero, string.Join(", ", noms)));
 
                     string session = NouvelleSession();
+                    (poolEnCours, sessionPool, numeroPool) = (membres, session, numero);
                     await DiffuserListe(session, liste, noms, numero, jeton);
                     await AttendreFinClients(membres, jeton);   // réception et vérification SHA-256 terminées
 
@@ -677,6 +685,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                         else { m.Pool = 0; toutReussi = false; }   // échec : le poste retourne en salle d'attente
                         rapport.AjouterPoste(m.Poste, m.Ip, numero, m.Session == session ? m.Reussis : 0, m.Etat, alerte: m.Alerte);
                     }
+                    poolEnCours = null;
                     Journal?.Invoke(L.F("sv.poolTermine", numero, servis, membres.Count));
                 }
             }
@@ -687,8 +696,17 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             Annoncer(AnnonceInactive());
             EnAttenteDeDepart = false;
             PoolCourant = 0;
-            DerniereDiffusionReussie = toutReussi && !jeton.IsCancellationRequested;
-            Statut = jeton.IsCancellationRequested ? L.T("sv.arretee") : L.T("sv.terminee");
+            // Pools arrêtés en salle d'attente : fin normale, pas une interruption
+            bool interrompu = jeton.IsCancellationRequested && (!ModePools || poolEnCours != null);
+            if (poolEnCours != null)
+            {
+                // Pool interrompu : ses postes figurent au rapport avec ce qu'ils ont reçu
+                toutReussi = false;
+                foreach (var m in poolEnCours)
+                    rapport.AjouterPoste(m.Poste, m.Ip, numeroPool, m.Session == sessionPool ? m.Reussis : 0, m.Etat, alerte: m.Alerte);
+            }
+            DerniereDiffusionReussie = toutReussi && !interrompu;
+            Statut = interrompu ? L.T("sv.arretee") : L.T("sv.terminee");
             Journal?.Invoke(Statut);
 
             if (sessionNormale != null)
@@ -697,7 +715,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                                          participe: c.Session == sessionNormale, alerte: c.Alerte);
             try
             {
-                DernierRapport = rapport.Enregistrer(DossierRapports, arrete: jeton.IsCancellationRequested);
+                DernierRapport = rapport.Enregistrer(DossierRapports, arrete: interrompu);
                 Journal?.Invoke(L.F("sv.rapport", DernierRapport));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -873,9 +891,13 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             return true;
         }
         if (dejaLa > 0) Journal?.Invoke(L.F("sv.presentCertains", f.Nom, dejaLa, cibles.Count - dejaLa));
-        int min = annonce.Postes != null ? annonce.Postes.Length - dejaLa    // pool : ses membres qui n'ont pas le fichier
+        int min = annonce.Postes != null ? Math.Max(1, cibles.Count(c => c.EnLigne) - dejaLa)    // pool : ses membres encore en ligne qui n'ont pas le fichier
                 : AttendreTousLesClients ? cibles.Count - dejaLa
                 : MinRecepteurs;
+        // « Démarrer maintenant » vaut pour la suite de la diffusion : les fichiers suivants partent dès que les
+        // postes du départ forcé sont de nouveau là, au lieu d'attendre encore ceux qui manquaient
+        if (_minForce is int force) min = Math.Min(min, force);
+        _connectes = 0;
         if (min > 0) args.AddRange(new[] { "--min-receivers", min.ToString() });
         if (AttenteMax > 0) args.AddRange(new[] { "--max-wait", AttenteMax.ToString() });
 
@@ -991,7 +1013,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     private void SuivreRecepteurs(string ligne, Dictionary<int, string> participants, DateTime? debutTransfert)
     {
         var m = ReConnexion.Match(ligne);
-        if (m.Success) { lock (participants) participants[int.Parse(m.Groups[2].Value)] = m.Groups[1].Value; return; }
+        if (m.Success) { lock (participants) { participants[int.Parse(m.Groups[2].Value)] = m.Groups[1].Value; _connectes = participants.Count; } return; }
 
         IEnumerable<int> numeros;
         bool abandon = false;
@@ -1077,9 +1099,19 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         return true;
     }
 
-    /// <summary>Lance l'envoi sans attendre d'autres récepteurs.</summary>
+    /// <summary>Postes connectés à l'udp-sender en cours (pour mémoriser un départ forcé).</summary>
+    private volatile int _connectes;
+
+    /// <summary>
+    /// Après « Démarrer maintenant » : nombre de récepteurs qui suffit pour lancer les fichiers suivants de la même
+    /// diffusion (ou du même pool). Null tant que personne n'a forcé le départ.
+    /// </summary>
+    private int? _minForce;
+
+    /// <summary>Lance l'envoi sans attendre d'autres récepteurs, pour ce fichier et les suivants de la diffusion.</summary>
     public void DemarrerMaintenant()
     {
+        _minForce = Math.Max(1, _connectes);
         _processus?.ForcerDepart();
         Journal?.Invoke(L.T("sv.departForce"));
     }

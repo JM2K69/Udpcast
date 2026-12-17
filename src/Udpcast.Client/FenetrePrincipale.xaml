@@ -140,18 +140,18 @@
                     <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="ChoisirDossier" ToolTip="{DynamicResource T.k.choisirDossier}" AutomationProperties.Name="{DynamicResource T.k.choisirDossier}">
                         <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE8B7;" />
                     </Button>
-                    <TextBox Text="{Binding Dossier, UpdateSourceTrigger=LostFocus}" />
+                    <TextBox Text="{Binding Dossier, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="{DynamicResource T.k.dossier}" />
                 </DockPanel>
 
                 <TextBlock Grid.Column="2" Style="{StaticResource Etiquette}" Margin="0,0,0,4" Text="{DynamicResource T.c.carte}" />
-                <ComboBox Grid.Row="1" Grid.Column="2" x:Name="ChoixInterface" HorizontalAlignment="Stretch"
+                <ComboBox Grid.Row="1" Grid.Column="2" x:Name="ChoixInterface" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource T.c.carte}"
                           SelectedItem="{Binding Interface}" DisplayMemberPath="Libelle"
                           IsEnabled="{Binding EnReception, Converter={StaticResource Inverse}}" />
 
                 <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,12,0,0">
                     <TextBlock Text="{DynamicResource T.c.codeSalle}" VerticalAlignment="Center" Margin="0,0,8,0"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                    <TextBox Width="220" Text="{Binding CodeSalle, UpdateSourceTrigger=LostFocus}"
+                    <TextBox Width="220" Text="{Binding CodeSalle, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="{DynamicResource T.c.codeSalle}"
                              ToolTip="{DynamicResource T.k.codeInfo}" />
                 </StackPanel>
 
