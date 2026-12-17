@@ -126,6 +126,9 @@ public partial class FenetrePrincipale : Window
         catch (SocketException e)
         {
             _ouvertureKo = true;
+            _serveur.Bloquer(L.T("s.serveurBloque"));
+            BoutonDiffuser.IsEnabled = false;
+            BoutonProgrammer.IsEnabled = false;
             if (_automatique)
                 Journaliser(L.F("s.msgPortOccupe", Constantes.PortEtats, e.Message));   // pas de fenêtre bloquante sans surveillance
             else
@@ -160,6 +163,25 @@ public partial class FenetrePrincipale : Window
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
         Application.Current.Shutdown(code);
+    }
+
+    /// <summary>Raccourcis : Ctrl+O ajoute des fichiers, Ctrl+Maj+O un dossier, F5 lance la diffusion.</summary>
+    protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        var mod = System.Windows.Input.Keyboard.Modifiers;
+        if (e.Key == System.Windows.Input.Key.F5 && mod == 0 && BoutonDiffuser.IsEnabled)
+        {
+            e.Handled = true;
+            Diffuser(this, new RoutedEventArgs());
+        }
+        else if (e.Key == System.Windows.Input.Key.O && _serveur.Inactif &&
+                 mod.HasFlag(System.Windows.Input.ModifierKeys.Control))
+        {
+            e.Handled = true;
+            if (mod.HasFlag(System.Windows.Input.ModifierKeys.Shift)) ChoisirDossier(this, new RoutedEventArgs());
+            else Ajouter(this, new RoutedEventArgs());
+        }
     }
 
     private void Journaliser(string message)
@@ -201,9 +223,23 @@ public partial class FenetrePrincipale : Window
         Journaliser(L.F("s.dossierAjoute", System.IO.Path.GetFileName(dossier.TrimEnd('\\', '/')), n));
     }
 
-    private void Retirer(object sender, RoutedEventArgs e)
+    private void RetirerLigne(object sender, RoutedEventArgs e)
     {
-        if (ListeFichiers.SelectedItem is FichierDiffusion f) _serveur.Fichiers.Remove(f);
+        if (_serveur.Inactif && (sender as FrameworkElement)?.DataContext is FichierDiffusion f) _serveur.Fichiers.Remove(f);
+    }
+
+    private void ToucheFichiers(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Delete || !_serveur.Inactif || ListeFichiers.SelectedItem is not FichierDiffusion f) return;
+        int i = ListeFichiers.SelectedIndex;
+        _serveur.Fichiers.Remove(f);
+        if (_serveur.Fichiers.Count > 0)
+        {
+            // la sélection passe au fichier suivant : Suppr plusieurs fois de suite retire plusieurs fichiers
+            ListeFichiers.SelectedIndex = Math.Min(i, _serveur.Fichiers.Count - 1);
+            (ListeFichiers.ItemContainerGenerator.ContainerFromIndex(ListeFichiers.SelectedIndex) as UIElement)?.Focus();
+        }
+        e.Handled = true;
     }
 
     private void Vider(object sender, RoutedEventArgs e)
@@ -343,17 +379,36 @@ public partial class FenetrePrincipale : Window
                                     .ToList(),
     });
 
+    private bool _fermetureEnCours, _arretAttendu;
+
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (_serveur.EnCours &&
-            MessageBox.Show(L.T("s.msgQuitter"), Title,
-                            MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+        if (_serveur.EnCours && !_arretAttendu)
         {
             e.Cancel = true;
+            if (_fermetureEnCours ||
+                MessageBox.Show(L.T("s.msgQuitter"), Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _ = FermerApresArret();
             return;
         }
         Sauver();
         _serveur.Dispose();
         base.OnClosing(e);
+    }
+
+    /// <summary>
+    /// Arrête la diffusion et attend qu'elle se termine (rapport de ce qui a été envoyé écrit) avant de fermer :
+    /// fermer tout de suite arrêtait l'application avant l'écriture du rapport.
+    /// </summary>
+    private async Task FermerApresArret()
+    {
+        _fermetureEnCours = true;
+        IsEnabled = false;
+        Journaliser(L.T("s.arretFermeture"));
+        _serveur.Arreter();
+        if (_serveur.DiffusionEnCours is Task t) await Task.WhenAny(t, Task.Delay(TimeSpan.FromSeconds(30)));
+        _arretAttendu = true;
+        Close();
     }
 }

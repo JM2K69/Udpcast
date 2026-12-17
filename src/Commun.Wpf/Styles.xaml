@@ -8,6 +8,11 @@
     <w:Visible x:Key="Visible" />
     <w:Attenuer x:Key="Attenuer" />
 
+    <!-- Couleurs d'état des postes : fixes, indépendantes de la couleur d'accentuation de Windows
+         (un accent gris rendait « en cours » identique à « hors ligne ») -->
+    <SolidColorBrush x:Key="EtatActif" Color="#3B8EEA" />
+    <SolidColorBrush x:Key="EtatPause" Color="#A07CDB" />
+
     <FontFamily x:Key="Icones">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
     <!-- Carte : bloc arrondi sur fond légèrement contrasté -->

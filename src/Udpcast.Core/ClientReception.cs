@@ -61,10 +61,22 @@ public sealed class ClientReception : Observable, IDisposable
     private string _serveurTexte = L.T("cl.recherche");
     public string ServeurTexte { get => _serveurTexte; private set => Changer(ref _serveurTexte, value); }
 
+    private bool _bloque;
+    /// <summary>Le client n'a pas pu démarrer (port d'écoute occupé) : il ne recevra rien tant qu'il n'est pas relancé.</summary>
+    public bool Bloque { get => _bloque; private set => Changer(ref _bloque, value); }
+
+    /// <summary>Affiche l'échec du démarrage à la place de l'état normal.</summary>
+    public void Bloquer(string explication)
+    {
+        Bloque = true;
+        ServeurTexte = L.T("cl.bloque");
+        Statut = explication;
+    }
+
     private bool _serveurTrouve;
     public bool ServeurTrouve { get => _serveurTrouve; private set => Changer(ref _serveurTrouve, value); }
 
-    private string _statut = L.T("k.enAttente");
+    private string _statut = L.T("cl.attenteServeur");
     public string Statut { get => _statut; private set => Changer(ref _statut, value); }
 
     private FichierRecu? _courant;
@@ -310,7 +322,7 @@ public sealed class ClientReception : Observable, IDisposable
 
     private void MajStatut()
     {
-        if (Courant != null) return;
+        if (Courant != null || Bloque) return;
         Statut = !Actif ? L.T("cl.pause")
                : NonEntendu ? L.F("cl.nonEntendu", Constantes.PortEtats)
                : _annonceCourante?.Message is { Length: > 0 } m ? L.Choisir(m)

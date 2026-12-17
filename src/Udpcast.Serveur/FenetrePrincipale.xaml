@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:core="clr-namespace:Udpcast.Core;assembly=Udpcast.Core"
+        xmlns:w="clr-namespace:Udpcast.Wpf"
         Title="{DynamicResource T.s.titreFenetre}"
         Width="1180" Height="760" MinWidth="960" MinHeight="600"
         WindowStartupLocation="CenterScreen">
@@ -13,22 +14,27 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- ===== En-tête ===== -->
-        <DockPanel Margin="0,0,0,16">
-            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="28" Text="&#xE724;"
+        <!-- ===== En-tête : la pastille d'état garde sa place, les textes trop longs finissent par « … » ===== -->
+        <Grid Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="200" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <w:Glyphe Style="{StaticResource Icone}" FontSize="28" Text="&#xE724;"
                        Foreground="{DynamicResource AccentFillColorDefaultBrush}" Margin="0,0,12,0" />
-            <StackPanel DockPanel.Dock="Left">
-                <TextBlock Text="{DynamicResource T.s.titre}" FontSize="24" FontWeight="SemiBold" />
-                <TextBlock Style="{StaticResource Secondaire}"
-                           Text="{DynamicResource T.s.sousTitre}" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Text="{DynamicResource T.s.titre}" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Style="{StaticResource Secondaire}" TextTrimming="CharacterEllipsis"
+                           Text="{DynamicResource T.s.sousTitre}" ToolTip="{DynamicResource T.s.sousTitre}" />
             </StackPanel>
-            <ComboBox x:Name="ChoixLangue" DockPanel.Dock="Right" Width="110" VerticalAlignment="Center" Margin="12,0,0,0"
-                      ToolTip="{DynamicResource T.c.langue}" />
-            <Border HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="14" Padding="14,6"
+            <Border Grid.Column="2" VerticalAlignment="Center" CornerRadius="14" Padding="14,6" Margin="16,0,0,0" MaxWidth="480"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                <StackPanel Orientation="Horizontal">
-                    <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                    ToolTip="{Binding Statut}">
+                <DockPanel>
+                    <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
                         <Ellipse.Style>
                             <Style TargetType="Ellipse">
                                 <Setter Property="Fill" Value="{DynamicResource SystemFillColorNeutralBrush}" />
@@ -36,14 +42,19 @@
                                     <DataTrigger Binding="{Binding EnCours}" Value="True">
                                         <Setter Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding Bloque}" Value="True">
+                                        <Setter Property="Fill" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Ellipse.Style>
                     </Ellipse>
-                    <TextBlock Text="{Binding Statut}" />
-                </StackPanel>
+                    <TextBlock Text="{Binding Statut}" TextTrimming="CharacterEllipsis" w:Annonce.Active="True" />
+                </DockPanel>
             </Border>
-        </DockPanel>
+            <ComboBox Grid.Column="3" x:Name="ChoixLangue" Width="110" VerticalAlignment="Center" Margin="12,0,0,0"
+                      ToolTip="{DynamicResource T.c.langue}" AutomationProperties.Name="{DynamicResource T.c.langue}" />
+        </Grid>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
@@ -77,35 +88,39 @@
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" IsEnabled="{Binding Inactif}">
                                 <Button Click="Ajouter" Margin="0,0,8,0" ToolTip="{DynamicResource T.s.ajouterInfo}" AutomationProperties.Name="{DynamicResource T.s.ajouter}">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE710;" Margin="0,0,6,0" />
+                                        <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE710;" Margin="0,0,6,0" />
                                         <TextBlock Text="{DynamicResource T.s.ajouter}" />
                                     </StackPanel>
                                 </Button>
                                 <Button Click="ChoisirDossier" Margin="0,0,8,0" ToolTip="{DynamicResource T.s.ajouterDossierInfo}" AutomationProperties.Name="{DynamicResource T.s.ajouterDossier}">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE8F4;" Margin="0,0,6,0" />
+                                        <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE8F4;" Margin="0,0,6,0" />
                                         <TextBlock Text="{DynamicResource T.s.ajouterDossier}" />
                                     </StackPanel>
                                 </Button>
-                                <Button Click="Retirer" Margin="0,0,8,0" ToolTip="{DynamicResource T.s.retirerInfo}" AutomationProperties.Name="{DynamicResource T.s.retirerInfo}">
-                                    <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE74D;" />
-                                </Button>
-                                <Button Click="Vider" ToolTip="{DynamicResource T.s.viderInfo}" AutomationProperties.Name="{DynamicResource T.s.viderInfo}">
-                                    <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE894;" />
-                                </Button>
+                                <Button Click="Vider" Content="{DynamicResource T.s.toutRetirer}" ToolTip="{DynamicResource T.s.viderInfo}"
+                                        IsEnabled="{Binding Fichiers.Count}" />
                             </StackPanel>
                         </DockPanel>
 
                         <Grid>
                             <ListBox x:Name="ListeFichiers" ItemsSource="{Binding Fichiers}" HorizontalContentAlignment="Stretch"
-                                     Background="Transparent" BorderThickness="0"
+                                     Background="Transparent" BorderThickness="0" KeyDown="ToucheFichiers"
+                                     AutomationProperties.Name="{DynamicResource T.s.fichiers}"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Nom}" />
+                                        <Setter Property="AutomationProperties.HelpText" Value="{Binding Etat}" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <Grid Margin="0,4">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions>
@@ -130,17 +145,28 @@
                                             </TextBlock>
 
                                             <TextBlock Grid.Column="1" Text="{Binding Nom}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                                       ToolTip="{Binding Chemin}" Opacity="{Binding Termine, Converter={StaticResource Attenuer}}" />
-                                            <TextBlock Grid.Column="2" Text="{Binding TailleTexte}" Style="{StaticResource Secondaire}" Margin="12,0,0,0"
-                                                       Opacity="{Binding Termine, Converter={StaticResource Attenuer}}" />
+                                                       ToolTip="{Binding Chemin}" />
+                                            <TextBlock Grid.Column="2" Text="{Binding TailleTexte}" Style="{StaticResource Secondaire}" Margin="12,0,0,0" />
                                             <ProgressBar Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Height="4" MinHeight="4" Margin="0,6"
                                                          Minimum="0" Maximum="100" Value="{Binding Pourcentage, Mode=OneWay}"
-                                                         Opacity="{Binding Termine, Converter={StaticResource Attenuer}}" />
-                                            <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal"
-                                                        Opacity="{Binding Termine, Converter={StaticResource Attenuer}}">
-                                                <TextBlock Text="{Binding Etat}" Style="{StaticResource Secondaire}" />
-                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Secondaire}" Margin="12,0,0,0" />
-                                            </StackPanel>
+                                                         Opacity="{Binding Termine, Converter={StaticResource Attenuer}}"
+                                                         AutomationProperties.Name="{Binding Nom}" />
+                                            <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Style="{StaticResource Secondaire}"
+                                                       TextTrimming="CharacterEllipsis">
+                                                <TextBlock.ToolTip>
+                                                    <MultiBinding StringFormat="{}{0}&#x0a;{1}">
+                                                        <Binding Path="Etat" />
+                                                        <Binding Path="Detail" />
+                                                    </MultiBinding>
+                                                </TextBlock.ToolTip>
+                                                <Run Text="{Binding Etat, Mode=OneWay}" /><Run Text="   " /><Run Text="{Binding Detail, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <Button Grid.Column="3" Grid.RowSpan="3" VerticalAlignment="Center" Margin="8,0,0,0" Padding="8,6"
+                                                    Background="Transparent" BorderThickness="0" Click="RetirerLigne"
+                                                    ToolTip="{DynamicResource T.s.retirerInfo}" AutomationProperties.Name="{DynamicResource T.s.retirerInfo}"
+                                                    Visibility="{Binding DataContext.Inactif, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Visible}}">
+                                                <w:Glyphe Style="{StaticResource Icone}" FontSize="12" Text="&#xE711;" />
+                                            </Button>
                                         </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
@@ -149,7 +175,7 @@
                             <!-- Liste vide -->
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"
                                         Visibility="{Binding Fichiers.Count, Converter={StaticResource Visible}, ConverterParameter=inverse}">
-                                <TextBlock Style="{StaticResource Icone}" FontSize="32" Text="&#xE898;" HorizontalAlignment="Center"
+                                <w:Glyphe Style="{StaticResource Icone}" FontSize="32" Text="&#xE898;" HorizontalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                                 <TextBlock Text="{DynamicResource T.s.deposer}" FontSize="16" HorizontalAlignment="Center" Margin="0,8,0,4"
                                            TextWrapping="Wrap" TextAlignment="Center" />
@@ -163,21 +189,32 @@
                 <!-- Postes de la salle -->
                 <Border Grid.Row="1" Style="{StaticResource Carte}" Margin="0,16,0,0">
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource TitreCarte}">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                            <Button DockPanel.Dock="Right" Click="PareFeu" Padding="10,4" VerticalAlignment="Center"
+                                    ToolTip="{DynamicResource T.s.parefeuInfo}" AutomationProperties.Name="{DynamicResource T.s.ouvrirParefeu}"
+                                    Visibility="{Binding Clients.Count, Converter={StaticResource Visible}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <w:Glyphe Style="{StaticResource Icone}" FontSize="12" Text="&#xE83D;" Margin="0,0,6,0" />
+                                    <TextBlock Text="{DynamicResource T.s.ouvrirParefeu}" FontSize="12" />
+                                </StackPanel>
+                            </Button>
+                        <TextBlock Style="{StaticResource TitreCarte}" Margin="0" VerticalAlignment="Center">
                             <Run Text="{DynamicResource T.s.clients}" />
                             <Run Text="{Binding NombreClientsEnLigne, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <Run Text="{DynamicResource T.s.enLigne}" FontWeight="Normal" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         </TextBlock>
+                        </DockPanel>
                         <WrapPanel DockPanel.Dock="Top" Margin="0,-6,0,8">
                             <WrapPanel.Resources>
                                 <Style TargetType="Ellipse"><Setter Property="Width" Value="7" /><Setter Property="Height" Value="7" /><Setter Property="Margin" Value="0,0,4,0" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource Secondaire}"><Setter Property="Margin" Value="0,0,10,0" /></Style>
                             </WrapPanel.Resources>
                             <Ellipse Fill="{DynamicResource SystemFillColorSuccessBrush}" /><TextBlock Text="{DynamicResource T.s.legPret}" />
-                            <Ellipse Fill="{DynamicResource AccentFillColorDefaultBrush}" /><TextBlock Text="{DynamicResource T.s.legCours}" />
+                            <Ellipse Fill="{StaticResource EtatActif}" /><TextBlock Text="{DynamicResource T.s.legCours}" />
                             <Ellipse Fill="{DynamicResource SystemFillColorCautionBrush}" /><TextBlock Text="{DynamicResource T.s.legLent}" />
                             <Ellipse Fill="{DynamicResource SystemFillColorCriticalBrush}" /><TextBlock Text="{DynamicResource T.s.legErreur}" />
-                            <Ellipse Fill="{DynamicResource ControlStrongStrokeColorDisabledBrush}" /><TextBlock Text="{DynamicResource T.s.legHors}" />
+                            <Ellipse Fill="{StaticResource EtatPause}" /><TextBlock Text="{DynamicResource T.s.legPause}" />
+                            <Ellipse Fill="Transparent" StrokeThickness="1.5" Stroke="{DynamicResource TextFillColorSecondaryBrush}" /><TextBlock Text="{DynamicResource T.s.legHors}" />
                         </WrapPanel>
                         <Border DockPanel.Dock="Top" CornerRadius="6" Padding="10,6" Margin="0,-4,0,10"
                                 Background="{DynamicResource SubtleFillColorSecondaryBrush}"
@@ -192,7 +229,7 @@
                         </Border>
                         <Grid>
                             <ListBox ItemsSource="{Binding Clients}" HorizontalContentAlignment="Stretch"
-                                     Background="Transparent" BorderThickness="0"
+                                     Background="Transparent" BorderThickness="0" AutomationProperties.Name="{DynamicResource T.s.clients}"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <!-- Liste compacte : une ligne par poste ; les détails sont dans l'infobulle -->
                                 <ListBox.ItemContainerStyle>
@@ -220,7 +257,7 @@
                                                         <Setter Property="Fill" Value="{DynamicResource SystemFillColorSuccessBrush}" />
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding Categorie}" Value="actif">
-                                                                <Setter Property="Fill" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                                <Setter Property="Fill" Value="{StaticResource EtatActif}" />
                                                             </DataTrigger>
                                                             <DataTrigger Binding="{Binding Categorie}" Value="lent">
                                                                 <Setter Property="Fill" Value="{DynamicResource SystemFillColorCautionBrush}" />
@@ -229,10 +266,12 @@
                                                                 <Setter Property="Fill" Value="{DynamicResource SystemFillColorCriticalBrush}" />
                                                             </DataTrigger>
                                                             <DataTrigger Binding="{Binding Categorie}" Value="pause">
-                                                                <Setter Property="Fill" Value="{DynamicResource SystemFillColorNeutralBrush}" />
+                                                                <Setter Property="Fill" Value="{StaticResource EtatPause}" />
                                                             </DataTrigger>
                                                             <DataTrigger Binding="{Binding Categorie}" Value="horsligne">
-                                                                <Setter Property="Fill" Value="{DynamicResource ControlStrongStrokeColorDisabledBrush}" />
+                                                                <Setter Property="Fill" Value="Transparent" />
+                                                                <Setter Property="StrokeThickness" Value="1.5" />
+                                                                <Setter Property="Stroke" Value="{DynamicResource TextFillColorSecondaryBrush}" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -243,7 +282,8 @@
                                                     <Style TargetType="TextBlock">
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding EnLigne}" Value="False">
-                                                                <Setter Property="Opacity" Value="0.5" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                                <Setter Property="FontStyle" Value="Italic" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -279,7 +319,7 @@
                                     <Button HorizontalAlignment="Center" Margin="0,10,0,0" Click="PareFeu"
                                             AutomationProperties.Name="{DynamicResource T.s.ouvrirParefeu}">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE83D;" Margin="0,0,8,0" />
+                                            <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE83D;" Margin="0,0,8,0" />
                                             <TextBlock Text="{DynamicResource T.s.ouvrirParefeu}" />
                                         </StackPanel>
                                     </Button>
@@ -312,31 +352,47 @@
                                     <Setter Property="Margin" Value="0,0,8,4" />
                                 </Style>
                             </WrapPanel.Resources>
-                            <Button Click="Diffuser" Style="{DynamicResource AccentButtonStyle}" Padding="18,8" Margin="0,0,8,4"
-                                    IsEnabled="{Binding Inactif}" AutomationProperties.Name="{DynamicResource T.s.diffuser}">
+                            <Button x:Name="BoutonDiffuser" Click="Diffuser" Style="{DynamicResource AccentButtonStyle}" Padding="18,8" Margin="0,0,8,4"
+                                    IsEnabled="{Binding Inactif}" AutomationProperties.Name="{DynamicResource T.s.diffuser}"
+                                    AutomationProperties.AcceleratorKey="F5"
+                                    ToolTip="{DynamicResource T.s.diffuserInfo}" ToolTipService.ShowOnDisabled="True">
+                                <!-- Couleurs fixes (texte blanc sur bleu, contraste 6:1) : avec un accent Windows gris,
+                                     le bouton principal ressemblait à un bouton désactivé -->
+                                <Button.Resources>
+                                    <SolidColorBrush x:Key="AccentButtonBackground" Color="#005FB8" />
+                                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#0A6AC4" />
+                                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#00539F" />
+                                    <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="#004C93" />
+                                    <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="#004C93" />
+                                    <SolidColorBrush x:Key="AccentButtonBorderBrushPressed" Color="#004C93" />
+                                    <SolidColorBrush x:Key="AccentButtonForeground" Color="White" />
+                                    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="White" />
+                                    <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#E6FFFFFF" />
+                                </Button.Resources>
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE768;" Margin="0,0,8,0" />
+                                    <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE768;" Margin="0,0,8,0" />
                                     <TextBlock Text="{DynamicResource T.s.diffuser}" />
                                 </StackPanel>
                             </Button>
                             <Button Click="DemarrerMaintenant" Padding="14,8"
-                                    IsEnabled="{Binding EnAttenteDeDepart}"
+                                    IsEnabled="{Binding EnAttenteDeDepart}" ToolTipService.ShowOnDisabled="True"
                                     ToolTip="{DynamicResource T.s.demarrerInfo}" AutomationProperties.Name="{DynamicResource T.s.demarrer}">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE893;" Margin="0,0,8,0" />
+                                    <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE893;" Margin="0,0,8,0" />
                                     <TextBlock Text="{DynamicResource T.s.demarrer}" />
                                 </StackPanel>
                             </Button>
                             <Button Click="Arreter" Padding="14,8" IsEnabled="{Binding EnCours}"
+                                    ToolTip="{DynamicResource T.s.arreterInfo}" ToolTipService.ShowOnDisabled="True"
                                     AutomationProperties.Name="{DynamicResource T.s.arreter}">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE71A;" Margin="0,0,8,0" />
+                                    <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE71A;" Margin="0,0,8,0" />
                                     <TextBlock Text="{DynamicResource T.s.arreter}" />
                                 </StackPanel>
                             </Button>
                             <Button Click="OuvrirRapport" Padding="12,8" IsEnabled="{Binding RapportDisponible}"
                                     ToolTip="{DynamicResource T.s.rapportInfo}" AutomationProperties.Name="{DynamicResource T.s.rapportInfo}">
-                                <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE9F9;" />
+                                <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE9F9;" />
                             </Button>
                         </WrapPanel>
                     </StackPanel>
@@ -406,7 +462,7 @@
                         <StackPanel Orientation="Horizontal">
                             <DatePicker x:Name="ChoixDate" Width="150" />
                             <TextBox x:Name="ChoixHeure" Width="70" Margin="8,0" ToolTip="{DynamicResource T.s.heureInfo}" />
-                            <Button Content="{DynamicResource T.s.programmerBouton}" Click="Programmer" />
+                            <Button x:Name="BoutonProgrammer" Content="{DynamicResource T.s.programmerBouton}" Click="Programmer" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Secondaire}" TextWrapping="Wrap" Margin="0,6,0,0"
                                    Text="{DynamicResource T.s.programmerAide}" />

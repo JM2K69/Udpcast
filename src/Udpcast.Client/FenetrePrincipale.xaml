@@ -1,34 +1,59 @@
 <Window x:Class="Udpcast.Client.FenetrePrincipale"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:w="clr-namespace:Udpcast.Wpf"
         Title="{DynamicResource T.k.titreFenetre}"
-        Width="820" Height="720" MinWidth="640" MinHeight="560"
+        Width="820" Height="780" MinWidth="640" MinHeight="640"
         WindowStartupLocation="CenterScreen">
+
+    <Window.Resources>
+        <!-- Menu contextuel d'un fichier reçu (Maj+F10 ou touche Menu au clavier) -->
+        <ContextMenu x:Key="MenuFichierRecu">
+            <MenuItem Header="{DynamicResource T.k.afficher}" Click="AfficherFichierMenu" />
+        </ContextMenu>
+    </Window.Resources>
 
     <Grid Margin="20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="2*" MinHeight="130" />
+            <!-- Journal : replié il ne prend que sa ligne ; ouvert, il partage la place avec l'historique -->
+            <RowDefinition>
+                <RowDefinition.Style>
+                    <Style TargetType="RowDefinition">
+                        <Setter Property="Height" Value="Auto" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsExpanded, ElementName=VoletJournal}" Value="True">
+                                <Setter Property="Height" Value="*" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </RowDefinition.Style>
+            </RowDefinition>
         </Grid.RowDefinitions>
 
         <!-- ===== En-tête ===== -->
-        <DockPanel Margin="0,0,0,16">
-            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="28" Text="&#xE896;"
+        <Grid Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="160" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <w:Glyphe Style="{StaticResource Icone}" FontSize="28" Text="&#xE896;"
                        Foreground="{DynamicResource AccentFillColorDefaultBrush}" Margin="0,0,12,0" />
-            <StackPanel DockPanel.Dock="Left">
-                <TextBlock Text="{DynamicResource T.k.titre}" FontSize="24" FontWeight="SemiBold" />
-                <TextBlock Style="{StaticResource Secondaire}"><Run Text="{DynamicResource T.k.cePoste}" /> <Run Text="{Binding NomPoste, Mode=OneWay}" /></TextBlock>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock Text="{DynamicResource T.k.titre}" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Style="{StaticResource Secondaire}" TextTrimming="CharacterEllipsis"><Run Text="{DynamicResource T.k.cePoste}" /> <Run Text="{Binding NomPoste, Mode=OneWay}" /></TextBlock>
             </StackPanel>
-            <ComboBox x:Name="ChoixLangue" DockPanel.Dock="Right" Width="110" VerticalAlignment="Center" Margin="12,0,0,0"
-                      ToolTip="{DynamicResource T.c.langue}" />
-            <Border HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="14" Padding="14,6"
+            <Border Grid.Column="2" VerticalAlignment="Center" CornerRadius="14" Padding="14,6" Margin="16,0,0,0" MaxWidth="400"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                <StackPanel Orientation="Horizontal">
-                    <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                    ToolTip="{Binding ServeurTexte}">
+                <DockPanel>
+                    <Ellipse DockPanel.Dock="Left" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
                         <Ellipse.Style>
                             <Style TargetType="Ellipse">
                                 <Setter Property="Fill" Value="{DynamicResource SystemFillColorCautionBrush}" />
@@ -39,14 +64,19 @@
                                     <DataTrigger Binding="{Binding NonEntendu}" Value="True">
                                         <Setter Property="Fill" Value="{DynamicResource SystemFillColorCriticalBrush}" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding Bloque}" Value="True">
+                                        <Setter Property="Fill" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Ellipse.Style>
                     </Ellipse>
-                    <TextBlock Text="{Binding ServeurTexte}" />
-                </StackPanel>
+                    <TextBlock Text="{Binding ServeurTexte}" TextTrimming="CharacterEllipsis" w:Annonce.Active="True" />
+                </DockPanel>
             </Border>
-        </DockPanel>
+            <ComboBox Grid.Column="3" x:Name="ChoixLangue" Width="110" VerticalAlignment="Center" Margin="12,0,0,0"
+                      ToolTip="{DynamicResource T.c.langue}" AutomationProperties.Name="{DynamicResource T.c.langue}" />
+        </Grid>
 
         <!-- ===== Réception en cours / état ===== -->
         <Border Grid.Row="1" Style="{StaticResource Carte}" Padding="20">
@@ -57,7 +87,8 @@
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="0,0,16,0" />
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="{DynamicResource T.k.enAttente}" FontSize="18" FontWeight="SemiBold" />
-                        <TextBlock Text="{Binding Statut}" Style="{StaticResource Secondaire}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        <TextBlock Text="{Binding Statut}" Style="{StaticResource Secondaire}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0"
+                                   w:Annonce.Active="True" />
                     </StackPanel>
                 </DockPanel>
 
@@ -67,10 +98,11 @@
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="32" Text="&#xE896;"
                                    Foreground="{DynamicResource AccentFillColorDefaultBrush}" Margin="0,0,16,0" />
                         <Button DockPanel.Dock="Right" Click="Annuler" VerticalAlignment="Center" ToolTip="{DynamicResource T.k.annulerInfo}" AutomationProperties.Name="{DynamicResource T.k.annulerInfo}">
-                            <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE711;" />
+                            <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE711;" />
                         </Button>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Courant.Nom}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Courant.Nom}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                       w:Annonce.Active="True" />
                             <TextBlock Style="{StaticResource Secondaire}" FontSize="13">
                                 <Run Text="{Binding Courant.TailleTexte, Mode=OneWay}" />
                                 <Run Text="  •  " />
@@ -79,7 +111,7 @@
                         </StackPanel>
                     </DockPanel>
                     <ProgressBar Height="8" MinHeight="8" Margin="0,16,0,8" Minimum="0" Maximum="100"
-                                 Value="{Binding Courant.Pourcentage, Mode=OneWay}" />
+                                 Value="{Binding Courant.Pourcentage, Mode=OneWay}" AutomationProperties.Name="{Binding Courant.Nom}" />
                     <DockPanel>
                         <TextBlock Text="{Binding Courant.Detail}" Style="{StaticResource Secondaire}" />
                         <TextBlock HorizontalAlignment="Right" Text="{Binding Courant.Pourcentage, StringFormat={}{0:0} %}" />
@@ -106,7 +138,7 @@
                 <TextBlock Style="{StaticResource Etiquette}" Margin="0,0,0,4" Text="{DynamicResource T.k.dossier}" />
                 <DockPanel Grid.Row="1" IsEnabled="{Binding EnReception, Converter={StaticResource Inverse}}">
                     <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="ChoisirDossier" ToolTip="{DynamicResource T.k.choisirDossier}" AutomationProperties.Name="{DynamicResource T.k.choisirDossier}">
-                        <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE8B7;" />
+                        <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE8B7;" />
                     </Button>
                     <TextBox Text="{Binding Dossier, UpdateSourceTrigger=LostFocus}" />
                 </DockPanel>
@@ -128,13 +160,13 @@
                               VerticalAlignment="Center" Margin="0,0,16,0" />
                     <Button Click="OuvrirDossier" Margin="0,0,8,0" AutomationProperties.Name="{DynamicResource T.c.ouvrirDossier}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE838;" Margin="0,0,6,0" />
+                            <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE838;" Margin="0,0,6,0" />
                             <TextBlock Text="{DynamicResource T.c.ouvrirDossier}" />
                         </StackPanel>
                     </Button>
                     <Button Click="PareFeu" ToolTip="{DynamicResource T.k.parefeuInfo}" AutomationProperties.Name="{DynamicResource T.c.parefeu}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Icone}" FontSize="14" Text="&#xE83D;" Margin="0,0,6,0" />
+                            <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE83D;" Margin="0,0,6,0" />
                             <TextBlock Text="{DynamicResource T.c.parefeu}" />
                         </StackPanel>
                     </Button>
@@ -149,10 +181,19 @@
                 <Grid>
                     <ListBox x:Name="ListeHistorique" ItemsSource="{Binding Historique}" HorizontalContentAlignment="Stretch"
                              Background="Transparent" BorderThickness="0" MouseDoubleClick="AfficherFichier"
+                             KeyDown="ToucheHistorique" AutomationProperties.Name="{DynamicResource T.k.recus}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Nom}" />
+                                <Setter Property="AutomationProperties.HelpText" Value="{Binding EtatTexte}" />
+                                <Setter Property="ToolTip" Value="{DynamicResource T.k.dblClic}" />
+                                <Setter Property="ContextMenu" Value="{StaticResource MenuFichierRecu}" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid Margin="0,2" ToolTip="{DynamicResource T.k.dblClic}">
+                                <Grid Margin="0,2">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
@@ -202,8 +243,9 @@
         </Border>
 
         <!-- ===== Journal ===== -->
-        <Expander Grid.Row="4" Header="{DynamicResource T.c.journal}" Margin="0,16,0,0">
-            <ListBox x:Name="ListeJournal" Height="120" Margin="0,8,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+        <Expander x:Name="VoletJournal" Grid.Row="4" Header="{DynamicResource T.c.journal}" Margin="0,16,0,0">
+            <ListBox x:Name="ListeJournal" MinHeight="60" Margin="0,8,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                     AutomationProperties.Name="{DynamicResource T.c.journal}" />
         </Expander>
     </Grid>
 </Window>

@@ -24,10 +24,12 @@ Un fichier de 50 Go met le même temps pour 2 postes que pour 30 : il n'est envo
 - **Diffusion programmée** à une date et une heure (l'application reste ouverte, le PC ne se met pas en veille), ou lancement par `UdpcastServeur.exe --diffuser` depuis le Planificateur de tâches de Windows.
   Avec `--diffuser`, l'application diffuse la liste enregistrée, écrit le rapport et un journal (`journal-….txt`) dans
   `Documents\Udpcast\Rapports`, puis se ferme avec un code de sortie : **0** tout a été envoyé, **1** diffusion incomplète
-  ou liste vide, **2** serveur impossible à démarrer (port déjà utilisé, par exemple par une instance restée ouverte).
+  ou liste vide, **2** serveur impossible à démarrer (Udpcast Serveur déjà ouvert sur le poste, ou port utilisé par un autre logiciel).
   En mode pools, la diffusion se termine quand plus aucun poste n'attend depuis 10 minutes.
 - **Rapport de fin** HTML + CSV dans `Documents\Udpcast\Rapports` : résultat par poste et par fichier, durées, débits, empreintes.
-- **Poste lent signalé** : les postes qui font attendre l'émetteur (pertes, pare-feu, disque, câble) apparaissent en orange dans la liste des clients et dans le rapport ; pourcentage de paquets renvoyés affiché pendant l'envoi.
+- **Poste lent signalé** : les postes qui font attendre l'émetteur à plusieurs reprises (pertes, pare-feu, disque, câble) apparaissent en orange dans la liste des postes et dans le rapport ; les attentes des 10 premières secondes de chaque fichier, normales, ne comptent pas. Pourcentage de paquets renvoyés affiché pendant l'envoi.
+- **Une seule instance** de chaque application par poste : un second lancement ramène la fenêtre déjà ouverte.
+- **Clavier** : sur le serveur, Ctrl+O ajoute des fichiers, Ctrl+Maj+O un dossier, Suppr retire le fichier sélectionné, F5 lance la diffusion ; sur le client, Entrée affiche le fichier reçu sélectionné dans l'Explorateur.
 - **Français / English** : sélecteur de langue en haut à droite des deux applications (interface, messages, rapport). Tous les textes sont dans `src/Udpcast.Core/Langue.cs`, en français et en anglais côte à côte.
 - Fichiers transmis marqués d'une coche verte, ligne grisée ; liste des clients compacte avec pastille de couleur.
 - Choix de la carte réseau (utile avec VirtualBox/VPN/Hyper-V), règle de pare-feu en un clic, vérification de l'espace disque.

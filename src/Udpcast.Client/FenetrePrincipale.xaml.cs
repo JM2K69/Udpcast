@@ -48,6 +48,8 @@ public partial class FenetrePrincipale : Window
         }
         catch (SocketException e)
         {
+            // UI-13 : l'en-tête ne doit pas continuer d'afficher « Recherche d'un serveur… » : rien ne sera reçu
+            _client.Bloquer(L.F("cl.portOccupe", Constantes.PortAnnonces));
             MessageBox.Show(L.F("k.msgPort", Constantes.PortAnnonces, e.Message), Title,
                             MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -75,7 +77,23 @@ public partial class FenetrePrincipale : Window
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_client.Dossier}\"") { UseShellExecute = true });
     }
 
-    private void AfficherFichier(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    private void AfficherFichier(object sender, System.Windows.Input.MouseButtonEventArgs e) => AfficherSelection();
+
+    private void AfficherFichierMenu(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is FichierRecu f) ListeHistorique.SelectedItem = f;
+        AfficherSelection();
+    }
+
+    /// <summary>Entrée sur un fichier reçu : même effet que le double-clic (accessible au clavier).</summary>
+    private void ToucheHistorique(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        AfficherSelection();
+        e.Handled = true;
+    }
+
+    private void AfficherSelection()
     {
         if (ListeHistorique.SelectedItem is FichierRecu { Reussi: true } f && System.IO.File.Exists(f.Chemin))
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f.Chemin}\"") { UseShellExecute = true });

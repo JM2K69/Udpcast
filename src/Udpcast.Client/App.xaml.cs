@@ -18,5 +18,15 @@ public partial class App : Application
             ev.Handled = true;
         };
         base.OnStartup(e);
+
+        // Une seule instance : une deuxième arrêterait l'udp-receiver de la première et enverrait son état sous le
+        // même nom de poste. Le second lancement ramène la fenêtre déjà ouverte au premier plan.
+        if (!Udpcast.Wpf.InstanceUnique.Prendre("Client"))
+        {
+            Shutdown();
+            return;
+        }
+        MainWindow = new FenetrePrincipale();
+        MainWindow.Show();
     }
 }

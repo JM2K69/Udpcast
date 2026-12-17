@@ -219,6 +219,17 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     private string _statut = L.T("sv.pret");
     public string Statut { get => _statut; private set => Changer(ref _statut, value); }
 
+    private bool _bloque;
+    /// <summary>Le serveur n'a pas pu démarrer (port des états occupé) : il n'entend aucun poste et ne diffuse rien.</summary>
+    public bool Bloque { get => _bloque; private set => Changer(ref _bloque, value); }
+
+    /// <summary>Affiche l'échec du démarrage à la place de l'état normal ; la diffusion est alors refusée.</summary>
+    public void Bloquer(string texte)
+    {
+        Bloque = true;
+        Statut = texte;
+    }
+
     private double _pourcentageGlobal;
     public double PourcentageGlobal { get => _pourcentageGlobal; private set => Changer(ref _pourcentageGlobal, value); }
 
@@ -595,7 +606,20 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     /// (une « session »), puis le serveur attend les X suivants, jusqu'au clic sur « Arrêter ».
     /// À la fin, un rapport HTML + CSV est enregistré dans <see cref="DossierRapports"/>.
     /// </summary>
-    public async Task DiffuserAsync()
+    public Task DiffuserAsync()
+    {
+        if (EnCours) return DiffusionEnCours ?? Task.CompletedTask;
+        if (Bloque) return Task.CompletedTask;
+        return DiffusionEnCours = DiffuserInterneAsync();
+    }
+
+    /// <summary>
+    /// La diffusion en cours (ou la dernière) : à attendre après <see cref="Arreter"/> avant de fermer l'application,
+    /// pour que le rapport de ce qui a déjà été envoyé soit écrit.
+    /// </summary>
+    public Task? DiffusionEnCours { get; private set; }
+
+    private async Task DiffuserInterneAsync()
     {
         if (EnCours) return;
         DerniereDiffusionReussie = false;
@@ -721,7 +745,6 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     /// </summary>
     private async Task<List<ClientConnu>?> SalleAttente(int numero, CancellationToken jeton)
     {
-        Ui(() => { foreach (var f in Fichiers) f.Reinitialiser(); PourcentageGlobal = 0; });
         var videDepuis = DateTime.UtcNow;
         while (true)
         {
@@ -875,7 +898,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         p.Ligne += ligne =>
         {
             Journal?.Invoke(ligne);
-            SuivreRecepteurs(ligne, participants);
+            SuivreRecepteurs(ligne, participants, f.Debut);
             if (ligne.StartsWith("Starting transfer", StringComparison.Ordinal))
             {
                 EnAttenteDeDepart = false;
@@ -956,10 +979,16 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     private static readonly System.Text.RegularExpressions.Regex ReAbandon = new(@"Dropping client #(\d+)");
 
     /// <summary>
+    /// Les premières secondes de chaque fichier, udp-sender attend presque toujours les récepteurs (ouverture du
+    /// fichier, mise en route) : ces attentes-là ne disent rien de la santé du poste et ne sont pas comptées.
+    /// </summary>
+    private static readonly TimeSpan AttentesIgnorees = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// Repère dans les messages d'udp-sender les récepteurs qui le font attendre (pertes, disque ou
     /// processeur saturé, carte réseau lente) : ce sont eux qui font baisser le débit de toute la salle.
     /// </summary>
-    private void SuivreRecepteurs(string ligne, Dictionary<int, string> participants)
+    private void SuivreRecepteurs(string ligne, Dictionary<int, string> participants, DateTime? debutTransfert)
     {
         var m = ReConnexion.Match(ligne);
         if (m.Success) { lock (participants) participants[int.Parse(m.Groups[2].Value)] = m.Groups[1].Value; return; }
@@ -967,7 +996,10 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         IEnumerable<int> numeros;
         bool abandon = false;
         if ((m = ReAttente.Match(ligne)).Success)
+        {
+            if (debutTransfert is not DateTime debut || DateTime.Now - debut < AttentesIgnorees) return;
             numeros = (m.Groups[1].Value + "," + m.Groups[2].Value).Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Distinct();
+        }
         else if ((m = ReAbandon.Match(ligne)).Success) { numeros = new[] { int.Parse(m.Groups[1].Value) }; abandon = true; }
         else return;
 
@@ -979,7 +1011,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             var c = Instantane().FirstOrDefault(x => x.Ip == ip);
             if (c == null) continue;
             if (abandon) Journal?.Invoke(L.F("sv.retire", c.Poste, ip));
-            else if (c.Retards == 0) Journal?.Invoke(L.F("sv.ralentit", c.Poste, ip));
+            else if (c.Retards == ClientConnu.SeuilLent - 1) Journal?.Invoke(L.F("sv.ralentit", c.Poste, ip));
             Ui(() => { if (abandon) c.Abandonne = true; else c.Retards++; });
         }
     }
