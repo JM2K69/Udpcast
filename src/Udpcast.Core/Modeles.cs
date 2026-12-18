@@ -46,6 +46,8 @@ public sealed class FichierDiffusion : Observable
     public string Chemin { get; }
     /// <summary>Nom transmis aux clients : nom du fichier, ou chemin relatif s'il vient d'un dossier.</summary>
     public string Nom { get; }
+    /// <summary>Nom du bouton ✕ de la ligne pour les lecteurs d'écran : il dit quel fichier il retire.</summary>
+    public string NomRetirer => L.F("s.retirerNom", Nom);
     public long Taille { get; private set; }
     public string TailleTexte => OutilsReseau.Taille(Taille);
 

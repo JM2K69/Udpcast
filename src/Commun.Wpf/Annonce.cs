@@ -27,11 +27,18 @@ public static class Annonce
     {
         if (o is not TextBlock tb || e.NewValue is not true) return;
         AutomationProperties.SetLiveSetting(tb, AutomationLiveSetting.Polite);
-        Texte.AddValueChanged(tb, (_, _) =>
+        // Changements rapprochés (arrivées en salle d'attente, états successifs) : une seule annonce, celle du texte
+        // final, au plus toutes les 2 s ; sinon le lecteur d'écran parle sans arrêt
+        var minuterie = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        string? dernier = null;
+        minuterie.Tick += (_, _) =>
         {
-            if (!tb.IsVisible) return;
+            minuterie.Stop();
+            if (!tb.IsVisible || tb.Text == dernier || string.IsNullOrEmpty(tb.Text)) return;
+            dernier = tb.Text;
             (UIElementAutomationPeer.FromElement(tb) ?? UIElementAutomationPeer.CreatePeerForElement(tb))
                 ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-        });
+        };
+        Texte.AddValueChanged(tb, (_, _) => { if (!minuterie.IsEnabled) minuterie.Start(); });
     }
 }

@@ -65,7 +65,7 @@ public sealed class ClientReception : Observable, IDisposable
 
     private bool _actif = true;
     /// <summary>Si faux, le client ignore les annonces (n'accepte plus de fichiers).</summary>
-    public bool Actif { get => _actif; set { if (Changer(ref _actif, value)) MajStatut(); } }
+    public bool Actif { get => _actif; set { if (Changer(ref _actif, value)) { MajStatut(); Notifier(nameof(TitreEtat)); } } }
 
     private string _codeSalle = "";
     private byte[] _cle = Json.DeriverCle("");
@@ -79,7 +79,7 @@ public sealed class ClientReception : Observable, IDisposable
 
     private bool _bloque;
     /// <summary>Le client n'a pas pu démarrer (port d'écoute occupé) : il ne recevra rien tant qu'il n'est pas relancé.</summary>
-    public bool Bloque { get => _bloque; private set => Changer(ref _bloque, value); }
+    public bool Bloque { get => _bloque; private set { if (Changer(ref _bloque, value)) Notifier(nameof(TitreEtat)); } }
 
     /// <summary>Affiche l'échec du démarrage à la place de l'état normal.</summary>
     public void Bloquer(string explication)
@@ -93,7 +93,27 @@ public sealed class ClientReception : Observable, IDisposable
     public bool ServeurTrouve { get => _serveurTrouve; private set => Changer(ref _serveurTrouve, value); }
 
     private string _statut = L.T("cl.attenteServeur");
-    public string Statut { get => _statut; private set => Changer(ref _statut, value); }
+    public string Statut { get => _statut; private set { if (Changer(ref _statut, value)) Notifier(nameof(TitreEtat)); } }
+
+    /// <summary>Titre de la carte d'état hors réception : il suit l'état au lieu de toujours dire « En attente ».</summary>
+    public string TitreEtat
+    {
+        get
+        {
+            bool verification;
+            lock (_enAttente) verification = _enAttente.Count > 0;
+            return Bloque ? L.T("k.titreBloque") : !Actif ? L.T("k.titrePause")
+                 : verification ? L.T("k.titreVerification") : L.T("k.enAttente");
+        }
+    }
+
+    private string _dernierEvenement = "";
+    /// <summary>
+    /// Dernier événement de réception (début, fichier reçu, échec), affiché au-dessus de l'historique et annoncé par
+    /// les lecteurs d'écran : le nom du fichier en cours disparaissait avant d'être lu, et le résultat n'allait que
+    /// dans l'historique.
+    /// </summary>
+    public string DerniereAnnonce { get => _dernierEvenement; private set => Changer(ref _dernierEvenement, value); }
 
     private FichierRecu? _courant;
     public FichierRecu? Courant { get => _courant; private set { if (Changer(ref _courant, value)) Notifier(nameof(EnReception)); } }
@@ -127,6 +147,8 @@ public sealed class ClientReception : Observable, IDisposable
     {
         Statut = L.Retraduire(Statut);
         ServeurTexte = L.Retraduire(ServeurTexte);
+        DerniereAnnonce = L.Retraduire(DerniereAnnonce);
+        Notifier(nameof(TitreEtat));
         foreach (var f in Historique) f.Detail = L.Retraduire(f.Detail);
         MajStatut();
     }
@@ -499,6 +521,7 @@ public sealed class ClientReception : Observable, IDisposable
         _raisonAbandon = null;
         Courant = fichier;
         Statut = L.F("cl.reception", nom, OutilsReseau.Taille(a.Taille));
+        Ui(() => DerniereAnnonce = Statut);
         Journal?.Invoke("> " + p.LigneDeCommande + (a.Compression != null ? L.F("cl.donnees", a.Compression) : ""));
 
         _ = Task.Run(() => Recevoir(a, p, sortie, partiel, fichier));
@@ -628,6 +651,7 @@ public sealed class ClientReception : Observable, IDisposable
                     fichier.Detail = L.T("cl.attenteEmpreinte");
                 });
                 lock (_enAttente) _enAttente.Add(new Verif(a.Session, a.Index, fichier, partiel, empreinte, DateTime.UtcNow));
+                Notifier(nameof(TitreEtat));
                 if (_annonceCourante != null) VerifierEnAttente(_annonceCourante);
             }
             else if (Finaliser(partiel, fichier, empreinte) is string remarque)
@@ -696,7 +720,7 @@ public sealed class ClientReception : Observable, IDisposable
                     if (Finaliser(v.Partiel, v.Fichier, v.Empreinte) is string remarque) Reussite(v.Session, v.Fichier, L.T("cl.shaAbsent") + remarque);
                 }
             }
-            _enAttente.RemoveAll(traitees.Contains);
+            if (_enAttente.RemoveAll(traitees.Contains) > 0) Notifier(nameof(TitreEtat));
         }
     }
 
@@ -704,6 +728,7 @@ public sealed class ClientReception : Observable, IDisposable
     {
         lock (_reussis) _reussis[session] = _reussis.GetValueOrDefault(session) + 1;
         _dernierReussi = f.Nom;
+        Ui(() => DerniereAnnonce = L.F("cl.annonceRecu", f.Nom, detail));
         Ui(() =>
         {
             f.Octets = f.Taille;
@@ -723,6 +748,7 @@ public sealed class ClientReception : Observable, IDisposable
     {
         Ui(() =>
         {
+            DerniereAnnonce = L.F("cl.annonceEchec", f.Nom, message);
             f.Etat = EtatsClient.Erreur;
             f.Detail = message;
         });

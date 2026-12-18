@@ -29,6 +29,7 @@ public static class Traduction
         choix.ItemsSource = new[] { new KeyValuePair<string, string>("fr", "Français"), new KeyValuePair<string, string>("en", "English") };
         choix.DisplayMemberPath = "Value";
         choix.SelectedValuePath = "Key";
+        NommerElements(choix);
         choix.SelectedValue = L.Langue;
         choix.SelectionChanged += (_, _) =>
         {
@@ -38,5 +39,16 @@ public static class Traduction
                 apresChangement();
             }
         };
+    }
+
+    /// <summary>
+    /// Liste de paires clé/valeur : chaque élément est nommé par sa valeur pour les lecteurs d'écran (sinon il est
+    /// lu « [fr, Français] »).
+    /// </summary>
+    public static void NommerElements(ComboBox choix)
+    {
+        var style = new Style(typeof(ComboBoxItem), choix.TryFindResource(typeof(ComboBoxItem)) as Style);
+        style.Setters.Add(new Setter(System.Windows.Automation.AutomationProperties.NameProperty, new System.Windows.Data.Binding("Value")));
+        choix.ItemContainerStyle = style;
     }
 }

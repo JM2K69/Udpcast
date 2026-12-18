@@ -88,6 +88,7 @@ public partial class FenetrePrincipale : Window
         DataContext = _serveur;
         ListeJournal.ItemsSource = _journal;
         ChoixProfil.ItemsSource = ServeurDiffusion.Profils;
+        Traduction.NommerElements(ChoixProfil);
         Traduction.BrancherChoix(ChoixLangue, () =>
         {
             // Listes dont les libellés sont calculés : rechargées dans la nouvelle langue

@@ -85,10 +85,10 @@
             <Grid>
                 <!-- Aucune réception : état du client -->
                 <DockPanel Visibility="{Binding EnReception, Converter={StaticResource Visible}, ConverterParameter=inverse}">
-                    <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="32" Text="&#xE916;"
+                    <w:Glyphe DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="32" Text="&#xE916;"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="0,0,16,0" />
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="{DynamicResource T.k.enAttente}" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding TitreEtat}" FontSize="18" FontWeight="SemiBold" />
                         <TextBlock Text="{Binding Statut}" Style="{StaticResource Secondaire}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0"
                                    w:Annonce.Active="True" />
                     </StackPanel>
@@ -97,14 +97,13 @@
                 <!-- Réception en cours -->
                 <StackPanel Visibility="{Binding EnReception, Converter={StaticResource Visible}}">
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="32" Text="&#xE896;"
+                        <w:Glyphe DockPanel.Dock="Left" Style="{StaticResource Icone}" FontSize="32" Text="&#xE896;"
                                    Foreground="{DynamicResource AccentFillColorDefaultBrush}" Margin="0,0,16,0" />
                         <Button DockPanel.Dock="Right" Click="Annuler" VerticalAlignment="Center" ToolTip="{DynamicResource T.k.annulerInfo}" AutomationProperties.Name="{DynamicResource T.k.annulerInfo}">
                             <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE711;" />
                         </Button>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Courant.Nom}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                       w:Annonce.Active="True" />
+                            <TextBlock Text="{Binding Courant.Nom}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                             <TextBlock Style="{StaticResource Secondaire}" FontSize="13">
                                 <Run Text="{Binding Courant.TailleTexte, Mode=OneWay}" />
                                 <Run Text="  •  " />
@@ -138,12 +137,17 @@
                 </Grid.RowDefinitions>
 
                 <TextBlock Style="{StaticResource Etiquette}" Margin="0,0,0,4" Text="{DynamicResource T.k.dossier}" />
-                <DockPanel Grid.Row="1" IsEnabled="{Binding EnReception, Converter={StaticResource Inverse}}">
-                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Click="ChoisirDossier" ToolTip="{DynamicResource T.k.choisirDossier}" AutomationProperties.Name="{DynamicResource T.k.choisirDossier}">
+                <!-- Champ puis bouton, dans l'ordre de lecture : la touche Tab les parcourt de gauche à droite -->
+                <Grid Grid.Row="1" IsEnabled="{Binding EnReception, Converter={StaticResource Inverse}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox Text="{Binding Dossier, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="{DynamicResource T.k.dossier}" />
+                    <Button Grid.Column="1" Margin="8,0,0,0" Click="ChoisirDossier" ToolTip="{DynamicResource T.k.choisirDossier}" AutomationProperties.Name="{DynamicResource T.k.choisirDossier}">
                         <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE8B7;" />
                     </Button>
-                    <TextBox Text="{Binding Dossier, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="{DynamicResource T.k.dossier}" />
-                </DockPanel>
+                </Grid>
 
                 <TextBlock Grid.Column="2" Style="{StaticResource Etiquette}" Margin="0,0,0,4" Text="{DynamicResource T.c.carte}" />
                 <ComboBox Grid.Row="1" Grid.Column="2" x:Name="ChoixInterface" HorizontalAlignment="Stretch" AutomationProperties.Name="{DynamicResource T.c.carte}"
@@ -183,7 +187,13 @@
         <!-- ===== Historique ===== -->
         <Border Grid.Row="3" Style="{StaticResource Carte}" Margin="0,16,0,0">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Style="{StaticResource TitreCarte}" Text="{DynamicResource T.k.recus}" />
+                <DockPanel DockPanel.Dock="Top">
+                    <TextBlock Style="{StaticResource TitreCarte}" Text="{DynamicResource T.k.recus}" />
+                    <!-- Dernier événement (début, réussite, échec) : visible, et lu par les lecteurs d'écran -->
+                    <TextBlock Text="{Binding DerniereAnnonce}" Style="{StaticResource Secondaire}" Margin="16,0,0,8"
+                               VerticalAlignment="Bottom" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding DerniereAnnonce}" w:Annonce.Active="True" />
+                </DockPanel>
                 <Grid>
                     <ListBox x:Name="ListeHistorique" ItemsSource="{Binding Historique}" HorizontalContentAlignment="Stretch"
                              Background="Transparent" BorderThickness="0" MouseDoubleClick="AfficherFichier"
@@ -207,9 +217,9 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Margin="0,0,12,0" FontSize="18">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Icone}">
+                                    <w:Glyphe Margin="0,0,12,0" FontSize="18">
+                                        <w:Glyphe.Style>
+                                            <Style TargetType="w:Glyphe" BasedOn="{StaticResource Icone}">
                                                 <Setter Property="Text" Value="&#xE896;" />
                                                 <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}" />
                                                 <Style.Triggers>
@@ -226,8 +236,8 @@
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                        </w:Glyphe.Style>
+                                    </w:Glyphe>
                                     <StackPanel Grid.Column="1">
                                         <TextBlock Text="{Binding Nom}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                         <TextBlock Style="{StaticResource Secondaire}" TextTrimming="CharacterEllipsis">

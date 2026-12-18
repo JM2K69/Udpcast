@@ -79,9 +79,10 @@
                                 Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                                 Visibility="{Binding EstProgramme, Converter={StaticResource Visible}}">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icone}" Text="&#xE823;" Margin="0,0,10,0"
+                                <w:Glyphe DockPanel.Dock="Left" Style="{StaticResource Icone}" Text="&#xE823;" Margin="0,0,10,0"
                                            Foreground="{DynamicResource AccentFillColorDefaultBrush}" />
-                                <Button DockPanel.Dock="Right" Content="{DynamicResource T.c.annuler}" Click="AnnulerProgrammation" />
+                                <Button DockPanel.Dock="Right" Content="{DynamicResource T.c.annuler}" Click="AnnulerProgrammation"
+                                        AutomationProperties.Name="{DynamicResource T.s.annulerProg}" ToolTip="{DynamicResource T.s.annulerProg}" />
                                 <TextBlock Text="{Binding ProgrammationTexte}" VerticalAlignment="Center" TextWrapping="Wrap" />
                             </DockPanel>
                         </Border>
@@ -134,9 +135,9 @@
                                                 <RowDefinition Height="Auto" />
                                             </Grid.RowDefinitions>
                                             <!-- Icône : document, puis coche verte une fois le fichier transmis -->
-                                            <TextBlock Grid.RowSpan="3" FontSize="22" Margin="0,0,12,0">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Icone}">
+                                            <w:Glyphe Grid.RowSpan="3" FontSize="22" Margin="0,0,12,0">
+                                                <w:Glyphe.Style>
+                                                    <Style TargetType="w:Glyphe" BasedOn="{StaticResource Icone}">
                                                         <Setter Property="Text" Value="&#xE7C3;" />
                                                         <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}" />
                                                         <Style.Triggers>
@@ -146,8 +147,8 @@
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
+                                                </w:Glyphe.Style>
+                                            </w:Glyphe>
 
                                             <TextBlock Grid.Column="1" Text="{Binding Nom}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                        ToolTip="{Binding Chemin}" />
@@ -168,7 +169,7 @@
                                             </TextBlock>
                                             <Button Grid.Column="3" Grid.RowSpan="3" VerticalAlignment="Center" Margin="8,0,0,0" Padding="8,6"
                                                     Background="Transparent" BorderThickness="0" Click="RetirerLigne"
-                                                    ToolTip="{DynamicResource T.s.retirerInfo}" AutomationProperties.Name="{DynamicResource T.s.retirerInfo}"
+                                                    ToolTip="{DynamicResource T.s.retirerInfo}" AutomationProperties.Name="{Binding NomRetirer}"
                                                     Visibility="{Binding DataContext.Inactif, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource Visible}}">
                                                 <w:Glyphe Style="{StaticResource Icone}" FontSize="12" Text="&#xE711;" />
                                             </Button>
@@ -479,7 +480,7 @@
                                     <Run Text="{DynamicResource T.s.debit}" />
                                     <Run Text="{Binding DebitMbits, Mode=OneWay}" /><Run Text=" Mbit/s" />
                                 </TextBlock>
-                                <Slider Minimum="10" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource T.s.debit}"
+                                <Slider Minimum="10" Maximum="1000" TickFrequency="10" IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource T.s.nomDebit}"
                                         Value="{Binding DebitMbits}" />
                                 <TextBlock Style="{StaticResource Secondaire}" TextWrapping="Wrap"
                                            Text="{DynamicResource T.s.debitAide}" />
@@ -529,7 +530,8 @@
 
         <!-- ===== Journal ===== -->
         <Expander Grid.Row="2" Header="{DynamicResource T.c.journal}" Margin="0,16,0,0">
-            <ListBox x:Name="ListeJournal" Height="140" Margin="0,8,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
+            <ListBox x:Name="ListeJournal" Height="140" Margin="0,8,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="12"
+                     AutomationProperties.Name="{DynamicResource T.c.journal}" />
         </Expander>
     </Grid>
     </ScrollViewer>
