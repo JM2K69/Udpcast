@@ -174,6 +174,11 @@ public sealed class ClientConnu : Observable
     /// <summary>Numéro du pool dans lequel le poste a été placé (0 = aucun).</summary>
     public int Pool { get => _pool; set { if (Changer(ref _pool, value)) { Notifier(nameof(PoolTexte)); MajResume(); } } }
 
+    /// <summary>Mode pools : groupes ratés par ce poste dans la diffusion en cours.</summary>
+    public int Tentatives { get; set; }
+    /// <summary>Mode pools : écarté après trop d'échecs (disque plein, fichier manquant…), il ne revient plus en salle d'attente.</summary>
+    public bool Ecarte { get; set; }
+
     private bool _servi;
     /// <summary>Le poste a reçu tous les fichiers de la diffusion en cours.</summary>
     public bool Servi { get => _servi; set { if (Changer(ref _servi, value)) { Notifier(nameof(PoolTexte)); MajResume(); } } }
@@ -213,7 +218,8 @@ public sealed class FichierRecu : Observable
     public string Nom { get; }
     public long Taille { get; }
     public string TailleTexte => OutilsReseau.Taille(Taille);
-    public string Chemin { get; }
+    /// <summary>Chemin du fichier sur ce poste (un autre nom si l'ancienne version était ouverte).</summary>
+    public string Chemin { get; set; }
     public DateTime Debut { get; } = DateTime.Now;
     public string Heure => Debut.ToString("HH:mm");
 

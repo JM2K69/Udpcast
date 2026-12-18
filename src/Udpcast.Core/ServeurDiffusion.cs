@@ -249,7 +249,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     /// <summary>Copie de la liste des clients, lisible depuis n'importe quel thread.</summary>
     private List<ClientConnu> Instantane() { lock (_verrouClients) return Clients.ToList(); }
 
-    private static bool EstEnAttente(ClientConnu c) => c.EnLigne && !c.Servi && c.Etat == EtatsClient.Pret;
+    private static bool EstEnAttente(ClientConnu c) => c.EnLigne && !c.Servi && !c.Ecarte && c.Etat == EtatsClient.Pret;
 
     // ----- Cycle de vie -----
 
@@ -632,12 +632,15 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         }
         EnCours = true;
         bool toutReussi = true;
+        bool erreur = false;
         _minForce = null;
+        _aucunRecepteur = false;
         // Mode pools : membres du pool en cours d'envoi (null en salle d'attente). Un arrêt en salle d'attente est la
         // fin normale d'une diffusion par pools ; un arrêt pendant un envoi, une vraie interruption.
         List<ClientConnu>? poolEnCours = null;
         string sessionPool = "";
         int numeroPool = 0;
+        var postesPools = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // postes passés par au moins un groupe
         _diffusion = new CancellationTokenSource();
         var jeton = _diffusion.Token;
         var liste = Fichiers.ToList();
@@ -656,19 +659,24 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             {
                 sessionNormale = NouvelleSession();
                 await DiffuserListe(sessionNormale, liste, null, 0, jeton);
-                await AttendreFinClients(null, jeton);
-                toutReussi = liste.All(f => f.Reussi);
+                if (!_aucunRecepteur) await AttendreFinClients(null, jeton);
+                // Réussie si udp-sender a tout envoyé ET si chaque poste de la diffusion a tout reçu et vérifié
+                // (le code d'udp-sender seul ignorait les échecs de vérification ou d'écriture côté postes)
+                var participants = Instantane().Where(c => c.Session == sessionNormale).ToList();
+                toutReussi = liste.All(f => f.Reussi) && participants.Count > 0
+                             && participants.All(c => c.Reussis >= liste.Count);
             }
             else
             {
-                foreach (var c in Instantane()) { c.Servi = false; c.Pool = 0; }
+                foreach (var c in Instantane()) { c.Servi = false; c.Pool = 0; c.Tentatives = 0; c.Ecarte = false; }
                 for (int numero = 1; !jeton.IsCancellationRequested; numero++)
                 {
                     var membres = await SalleAttente(numero, jeton);
                     if (membres == null) break;   // fin automatique : salle d'attente vide (lancement programmé)
                     PoolCourant = numero;
                     _minForce = null;   // un départ forcé ne vaut que pour son pool
-                    foreach (var m in membres) m.Pool = numero;
+                    _aucunRecepteur = false;
+                    foreach (var m in membres) { m.Pool = numero; postesPools.Add(m.Poste); }
                     var noms = membres.Select(m => m.Poste).ToArray();
                     Journal?.Invoke(L.F("sv.pool", numero, string.Join(", ", noms)));
 
@@ -682,7 +690,17 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                     {
                         m.Servi = m.Session == session && m.Reussis >= liste.Count;
                         if (m.Servi) servis++;
-                        else { m.Pool = 0; toutReussi = false; }   // échec : le poste retourne en salle d'attente
+                        else
+                        {
+                            // Échec : le poste retourne en salle d'attente, mais pas sans fin (disque plein, fichier
+                            // manquant : il échouerait à chaque groupe, et --diffuser ne se terminerait jamais)
+                            m.Pool = 0;
+                            if (++m.Tentatives >= TentativesPool)
+                            {
+                                m.Ecarte = true;
+                                Journal?.Invoke(L.F("sv.posteEcarte", m.Poste, m.Tentatives));
+                            }
+                        }
                         rapport.AjouterPoste(m.Poste, m.Ip, numero, m.Session == session ? m.Reussis : 0, m.Etat, alerte: m.Alerte);
                     }
                     poolEnCours = null;
@@ -691,13 +709,20 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             }
         }
         catch (OperationCanceledException) { }
+        catch (Exception e)
+        {
+            // Erreur imprévue : la diffusion s'arrête, mais comme une interruption (rapport « arrêtée », échec),
+            // jamais comme une réussite ; et sans boîte de dialogue qui bloquerait un lancement automatique
+            erreur = true;
+            Journal?.Invoke(L.F("sv.erreurInattendue", e.Message));
+        }
         finally
         {
             Annoncer(AnnonceInactive());
             EnAttenteDeDepart = false;
             PoolCourant = 0;
             // Pools arrêtés en salle d'attente : fin normale, pas une interruption
-            bool interrompu = jeton.IsCancellationRequested && (!ModePools || poolEnCours != null);
+            bool interrompu = erreur || jeton.IsCancellationRequested && (!ModePools || poolEnCours != null);
             if (poolEnCours != null)
             {
                 // Pool interrompu : ses postes figurent au rapport avec ce qu'ils ont reçu
@@ -705,7 +730,12 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                 foreach (var m in poolEnCours)
                     rapport.AjouterPoste(m.Poste, m.Ip, numeroPool, m.Session == sessionPool ? m.Reussis : 0, m.Etat, alerte: m.Alerte);
             }
-            DerniereDiffusionReussie = toutReussi && !interrompu;
+            // Mode pools : réussie si chaque poste passé par un groupe a fini par tout recevoir (un échec rattrapé
+            // au groupe suivant n'en est pas un), et si au moins un poste a été servi
+            if (ModePools)
+                toutReussi &= postesPools.Count > 0
+                              && Instantane().Where(c => postesPools.Contains(c.Poste)).All(c => c.Servi);
+            DerniereDiffusionReussie = toutReussi && !interrompu && !_aucunRecepteur;
             Statut = interrompu ? L.T("sv.arretee") : L.T("sv.terminee");
             Journal?.Invoke(Statut);
 
@@ -753,6 +783,18 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     /// Un pool incomplet part aussi après ce délai.
     /// </summary>
     public TimeSpan? FinSalleVide { get; set; }
+
+    /// <summary>
+    /// Abandon de la diffusion si udp-sender n'a pu démarrer aucun transfert pendant ce délai (null = attendre sans
+    /// fin) : postes éteints, ou pare-feu des postes bloquant udpcast. udp-sender, lui, attend indéfiniment tant
+    /// qu'aucun récepteur ne se connecte. Sert au lancement par le Planificateur de tâches.
+    /// </summary>
+    public TimeSpan? DelaiSansRecepteur { get; set; }
+
+    /// <summary>Mode pools : nombre de groupes ratés après lequel un poste est écarté de la diffusion.</summary>
+    public const int TentativesPool = 2;
+
+    private volatile bool _aucunRecepteur;
 
     /// <summary>Résultat de la dernière diffusion : tous les fichiers envoyés (et, en mode pools, tous les postes servis).</summary>
     public bool DerniereDiffusionReussie { get; private set; }
@@ -833,6 +875,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             dejaEnvoye += f.Taille;
             _rapport?.AjouterEnvoi(pool, f);
             Ui(() => PourcentageGlobal = total > 0 ? 100.0 * dejaEnvoye / total : 100);
+            if (_aucunRecepteur) break;   // inutile d'attendre encore les mêmes postes pour chaque fichier
             if (!ok && !jeton.IsCancellationRequested)
                 Journal?.Invoke(L.F("sv.echecSuivant", f.Nom));
             if (i < liste.Count - 1) await Task.Delay(1500, jeton);   // laisse les clients se préparer
@@ -881,7 +924,9 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                   && !c.Etat.StartsWith(EtatsClient.Erreur, StringComparison.Ordinal)).ToList();   // un poste en erreur ne bloque pas les autres
         int dejaLa = IgnorerPresents
             ? cibles.Count(c => c.Session == annonce.Session && c.Presents?.Contains(annonce.Index) == true) : 0;
-        if (dejaLa > 0 && dejaLa == cibles.Count && (annonce.Postes != null || AttendreTousLesClients))
+        // Tous les postes visés l'ont déjà : udp-sender attendrait sans fin des récepteurs qui ne viendront pas
+        // (quel que soit le mode de départ)
+        if (dejaLa > 0 && dejaLa == cibles.Count)
         {
             Journal?.Invoke(L.F("sv.presentTous", f.Nom, dejaLa));
             f.Reussi = true;
@@ -944,6 +989,17 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         }
         Journal?.Invoke("> " + p.LigneDeCommande);
         EnAttenteDeDepart = true;
+        bool sansRecepteur = false;
+        using var garde = DelaiSansRecepteur is TimeSpan delai
+            ? new Timer(_ =>
+              {
+                  if (f.Debut != null) return;
+                  sansRecepteur = true;
+                  _aucunRecepteur = true;
+                  Journal?.Invoke(L.F("sv.aucunRecepteur", OutilsReseau.Duree(delai)));
+                  p.Arreter();
+              }, null, delai, Timeout.InfiniteTimeSpan)
+            : null;
 
         Task<(string? Empreinte, long Compresses)>? pompe = tube == null ? null
             : Task.Run(() => Pomper(f, annonce.Taille, tube, p, Avancer, jeton));
@@ -957,8 +1013,10 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             if (pompe != null)
             {
                 try { (empreinte, compresses) = await pompe; }
-                catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException)
+                catch (Exception e)
                 {
+                    // Toute erreur de lecture (droits insuffisants, fichier chiffré ou verrouillé…) fait échouer ce
+                    // fichier seulement : la diffusion passe au suivant au lieu de s'arrêter
                     erreurPompe = e.Message;
                     p.Arreter();
                 }
@@ -984,7 +1042,8 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         f.OctetsReseau = compresses > 0 ? compresses : f.Taille;
         Ui(() =>
         {
-            f.Etat = jeton.IsCancellationRequested ? L.T("sv.arrete") : ok ? L.T("sv.envoye") : L.F("sv.echecCode", code);
+            f.Etat = jeton.IsCancellationRequested ? L.T("sv.arrete") : ok ? L.T("sv.envoye")
+                   : sansRecepteur ? L.T("sv.aucunPoste") : erreurPompe != null ? L.T("sv.erreurLectureEtat") : L.F("sv.echecCode", code);
             if (ok) { f.Pourcentage = 100; f.Termine = true; }
             if (ok && f.Debut != null)
             {

@@ -29,6 +29,8 @@ public partial class FenetrePrincipale : Window
     /// <summary>Carte enregistrée absente au démarrage (adaptateur USB débranché) : gardée tant qu'on n'en choisit pas une autre.</summary>
     private string? _carteAbsente;
     private bool _ouvertureKo;
+    /// <summary>--diffuser : fenêtre fermée à la main (arrêt demandé) / fin écrite, l'application peut se fermer.</summary>
+    private bool _arretAuto, _finAuto;
 
     public FenetrePrincipale()
     {
@@ -101,6 +103,7 @@ public partial class FenetrePrincipale : Window
         if (_automatique)
         {
             _serveur.FinSalleVide = TimeSpan.FromMinutes(10);   // mode pools : personne ne cliquera sur « Arrêter »
+            _serveur.DelaiSansRecepteur = TimeSpan.FromMinutes(10);   // postes éteints : udp-sender attendrait sans fin
             Loaded += async (_, _) => await DiffusionAutomatique();
         }
 
@@ -149,9 +152,27 @@ public partial class FenetrePrincipale : Window
         else
         {
             await Task.Delay(5000);   // laisse aux clients le temps de se signaler
-            Journaliser(L.T("s.lancementAuto"));
-            await _serveur.DiffuserAsync();
-            code = _serveur.DerniereDiffusionReussie ? 0 : 1;
+            if (_arretAuto) code = 1;   // fenêtre fermée à la main avant le départ
+            else
+            {
+                Journaliser(L.T("s.lancementAuto"));
+                try
+                {
+                    await _serveur.DiffuserAsync();
+                    code = _serveur.DerniereDiffusionReussie ? 0 : 1;
+                }
+                catch (Exception e)
+                {
+                    Journaliser(L.F("sv.erreurInattendue", e.Message));
+                    code = 1;
+                }
+                // Fichiers de la liste absents au démarrage : la diffusion n'a pas tout envoyé
+                if (_introuvables.Count > 0)
+                {
+                    Journaliser(L.F("s.introuvablesAuto", _introuvables.Count));
+                    code = Math.Max(code, 1);
+                }
+            }
         }
         Journaliser(L.F("s.finAuto", code));
         await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);   // les lignes en attente sont écrites
@@ -162,6 +183,7 @@ public partial class FenetrePrincipale : Window
             lock (_journalComplet) System.IO.File.WriteAllLines(fichier, _journalComplet, new System.Text.UTF8Encoding(true));
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { }
+        _finAuto = true;
         Application.Current.Shutdown(code);
     }
 
@@ -383,19 +405,35 @@ public partial class FenetrePrincipale : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        // --diffuser fermé à la main : la diffusion s'arrête, puis DiffusionAutomatique écrit le journal et quitte
+        // avec le code 1 (fermer directement quittait avec le code 0, sans journal)
+        if (_automatique && !_finAuto)
+        {
+            e.Cancel = true;
+            if (_fermetureEnCours ||
+                MessageBox.Show(L.T("s.msgQuitter"), Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
+            _fermetureEnCours = true;
+            _arretAuto = true;
+            IsEnabled = false;
+            Journaliser(L.T("s.arretFermeture"));
+            _serveur.Arreter();
+            return;
+        }
         if (_serveur.EnCours && !_arretAttendu)
         {
             e.Cancel = true;
             if (_fermetureEnCours ||
                 MessageBox.Show(L.T("s.msgQuitter"), Title, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 return;
+            // Programmation en attente : la question est posée maintenant, avant d'arrêter (posée après, un « Non »
+            // laissait la fenêtre désactivée pour toujours)
+            if (!ConfirmerAbandonProgrammation()) return;
             _ = FermerApresArret();
             return;
         }
         // La programmation n'a lieu que si l'application reste ouverte : fermer par réflexe l'annulerait sans bruit
-        if (!_serveur.EnCours && _serveur.Programmation is DateTime prog && !_automatique &&
-            MessageBox.Show(L.F("s.msgQuitterProgramme", prog), Title,
-                            MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (!_arretAttendu && !_automatique && !ConfirmerAbandonProgrammation())
         {
             e.Cancel = true;
             return;
@@ -404,6 +442,12 @@ public partial class FenetrePrincipale : Window
         _serveur.Dispose();
         base.OnClosing(e);
     }
+
+    /// <summary>Vrai s'il n'y a pas de diffusion programmée, ou si l'enseignant accepte de la perdre en fermant.</summary>
+    private bool ConfirmerAbandonProgrammation() =>
+        _serveur.Programmation is not DateTime prog ||
+        MessageBox.Show(L.F("s.msgQuitterProgramme", prog), Title,
+                        MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
 
     /// <summary>
     /// Arrête la diffusion et attend qu'elle se termine (rapport de ce qui a été envoyé écrit) avant de fermer :

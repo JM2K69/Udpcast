@@ -11,17 +11,19 @@ public partial class App : Application
         Udpcast.Core.L.Definir(Udpcast.Core.Reglages.Charger<Udpcast.Core.ReglagesServeur>("serveur").Langue);
         Udpcast.Wpf.Traduction.Installer();
 
-        // Toute erreur imprévue est affichée au lieu de fermer l'application sans explication
+        bool automatique = e.Args.Any(a => a.Equals("--diffuser", StringComparison.OrdinalIgnoreCase));
+        // Toute erreur imprévue est affichée au lieu de fermer l'application sans explication. Sauf en lancement
+        // automatique : personne ne fermerait la boîte, et l'application ne quitterait jamais (tâche du lendemain refusée)
         DispatcherUnhandledException += (_, ev) =>
         {
-            MessageBox.Show(ev.Exception.Message, Udpcast.Core.L.T("c.erreurInattendue"), MessageBoxButton.OK, MessageBoxImage.Error);
+            if (!automatique)
+                MessageBox.Show(ev.Exception.Message, Udpcast.Core.L.T("c.erreurInattendue"), MessageBoxButton.OK, MessageBoxImage.Error);
             ev.Handled = true;
         };
         base.OnStartup(e);
 
         // Une seule instance : une deuxième n'entendrait aucun poste (port des états déjà pris) et écraserait les
         // réglages de la première en se fermant. Lancement manuel : la fenêtre déjà ouverte revient au premier plan.
-        bool automatique = e.Args.Any(a => a.Equals("--diffuser", StringComparison.OrdinalIgnoreCase));
         if (!Udpcast.Wpf.InstanceUnique.Prendre("Serveur", ramenerAutre: !automatique))
         {
             if (automatique) JournalRefus();

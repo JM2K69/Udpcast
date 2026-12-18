@@ -36,7 +36,23 @@ public sealed class ClientReception : Observable, IDisposable
     // ----- Réglages -----
 
     private string _dossier = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Udpcast");
-    public string Dossier { get => _dossier; set { if (Changer(ref _dossier, value) && _ecoute != null) _ = Inventorier(); } }
+    public string Dossier
+    {
+        get => _dossier;
+        set
+        {
+            // Un dossier vide ou relatif ferait échouer chaque réception (et serait résolu depuis System32
+            // sous le Planificateur de tâches) : refusé, l'ancien est gardé
+            string v = value?.Trim() ?? "";
+            if (v.Length == 0 || !Path.IsPathFullyQualified(v))
+            {
+                Journal?.Invoke(L.F("cl.dossierRefuse", v));
+                Notifier(nameof(Dossier));   // le champ réaffiche le dossier gardé
+                return;
+            }
+            if (Changer(ref _dossier, v) && _ecoute != null) _ = Inventorier();
+        }
+    }
 
     private readonly CacheEmpreintes _cache = CacheEmpreintes.Ouvrir("empreintes-client");
 
@@ -183,20 +199,25 @@ public sealed class ClientReception : Observable, IDisposable
             switch (Json.Decoder<Annonce>(r.Buffer, 'A', _cle, out var a))
             {
                 case Decodage.Valide when a != null:
-                    if (!Suivre(a, r.RemoteEndPoint.Address)) break;
-                    _derniereAnnonce = DateTime.UtcNow;
-                    bool nouveau = !ServeurTrouve;
-                    if (nouveau) _trouveDepuis = DateTime.UtcNow;
-                    ServeurTrouve = true;
-                    if (nouveau) MajStatut();   // remplace les pistes « aucun serveur trouvé »
-                    ServeurTexte = $"{a.NomServeur} ({_serveur!.Address})";
-                    // Le serveur publie la liste des postes qu'il entend : si on n'y est pas après
-                    // quelques secondes, nos états ne lui parviennent pas (pare-feu du serveur, le plus souvent)
-                    bool entendu = a.Vus?.Contains(NomPoste, StringComparer.OrdinalIgnoreCase) ?? true;
-                    NonEntendu = !entendu && (DateTime.UtcNow - _trouveDepuis).TotalSeconds > 6;
-                    if (NonEntendu)
-                        ServeurTexte = L.F("cl.serveurNonEntendu", a.NomServeur, _serveur!.Address);
-                    Traiter(a);
+                    if (!AnnonceValide(a))
+                    {
+                        if ((DateTime.UtcNow - _derniereAnnonceInvalide).TotalSeconds > 60)
+                        {
+                            _derniereAnnonceInvalide = DateTime.UtcNow;
+                            Journal?.Invoke(L.F("cl.annonceInvalide", r.RemoteEndPoint.Address));
+                        }
+                        break;
+                    }
+                    try
+                    {
+                        TraiterAnnonce(a, r.RemoteEndPoint.Address);
+                    }
+                    catch (Exception e) when (e is not OutOfMemoryException)
+                    {
+                        // Une erreur sur une annonce ne doit pas couper l'écoute : sinon le poste devient sourd
+                        // jusqu'au redémarrage, sans rien au journal
+                        Journal?.Invoke(L.F("cl.annonceErreur", e.Message));
+                    }
                     break;
                 case Decodage.MauvaisCode:
                     // Un serveur avec un autre code de salle : on l'ignore, mais on le signale
@@ -210,6 +231,34 @@ public sealed class ClientReception : Observable, IDisposable
                     break;
             }
         }
+    }
+
+    private DateTime _derniereAnnonceInvalide;
+
+    /// <summary>
+    /// Annonce signée mais incomplète ou incohérente (champ manquant, port hors limites) : ignorée. Avec le code de
+    /// salle vide par défaut, la clé est connue de tous : une telle annonce ne doit pas faire tomber le client.
+    /// </summary>
+    private static bool AnnonceValide(Annonce a) =>
+        a.Session != null && a.Nom != null && a.Etat != null && a.NomServeur != null
+        && a.Index >= -1 && a.Nombre >= 0 && a.Taille >= 0 && a.PortBase is > 0 and < 65535;
+
+    private void TraiterAnnonce(Annonce a, IPAddress source)
+    {
+        if (!Suivre(a, source)) return;
+        _derniereAnnonce = DateTime.UtcNow;
+        bool nouveau = !ServeurTrouve;
+        if (nouveau) _trouveDepuis = DateTime.UtcNow;
+        ServeurTrouve = true;
+        if (nouveau) MajStatut();   // remplace les pistes « aucun serveur trouvé »
+        // Le serveur publie la liste des postes qu'il entend : si on n'y est pas après
+        // quelques secondes, nos états ne lui parviennent pas (pare-feu du serveur, le plus souvent)
+        bool entendu = a.Vus?.Contains(NomPoste, StringComparer.OrdinalIgnoreCase) ?? true;
+        NonEntendu = !entendu && (DateTime.UtcNow - _trouveDepuis).TotalSeconds > 6;
+        // Texte écrit une seule fois par annonce : l'en-tête ne clignote plus, et sa région active n'est pas relancée
+        ServeurTexte = NonEntendu ? L.F("cl.serveurNonEntendu", a.NomServeur, _serveur!.Address)
+                                  : $"{a.NomServeur} ({_serveur!.Address})";
+        Traiter(a);
     }
 
     // ----- Serveur suivi -----
@@ -458,20 +507,57 @@ public sealed class ClientReception : Observable, IDisposable
     /// <summary>Suffixe du fichier en cours de réception, renommé une fois reçu et vérifié.</summary>
     public const string ExtensionPartielle = ".udpcast-part";
 
-    /// <summary>Remplace le fichier final par le fichier reçu et mémorise son empreinte. Faux si impossible.</summary>
-    private bool Finaliser(string partiel, FichierRecu fichier, string empreinte)
+    /// <summary>
+    /// Remplace le fichier final par le fichier reçu et mémorise son empreinte. Renvoie le complément à afficher
+    /// ("" en temps normal), ou null si le fichier n'a pas pu être mis en place.
+    /// </summary>
+    private string? Finaliser(string partiel, FichierRecu fichier, string empreinte)
     {
-        try
+        Exception? erreur = null;
+        for (int essai = 0; essai < 3; essai++)
         {
-            File.Move(partiel, fichier.Chemin, overwrite: true);
-            _cache.Ecrire(fichier.Chemin, empreinte);   // après le renommage : chemin et date définitifs
-            return true;
+            try
+            {
+                File.Move(partiel, fichier.Chemin, overwrite: true);
+                _cache.Ecrire(fichier.Chemin, empreinte);   // après le renommage : chemin et date définitifs
+                return "";
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                erreur = e;
+                if (!File.Exists(partiel)) break;
+                Thread.Sleep(300);   // un antivirus ou un aperçu peut tenir le fichier un court instant
+            }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        // L'ancienne version est ouverte (VM lancée, document affiché) : le fichier reçu et vérifié est gardé à côté,
+        // sous un autre nom, au lieu d'être supprimé (des dizaines de Go à recevoir de nouveau)
+        if (File.Exists(partiel))
         {
-            Supprimer(partiel);
-            Echec(fichier, L.F("cl.renommageKo", e.Message));
-            return false;
+            try
+            {
+                string autre = NomLibre(fichier.Chemin);
+                File.Move(partiel, autre);
+                _cache.Ecrire(autre, empreinte);
+                fichier.Chemin = autre;
+                string nomAutre = Path.GetFileName(autre);
+                Journal?.Invoke(L.F("cl.renommeAilleurs", fichier.Nom, nomAutre, erreur!.Message));
+                return L.F("cl.enregistreSous", nomAutre);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { erreur = e; }
+        }
+        // Dernier recours : le fichier reçu reste dans « .udpcast-part », jamais supprimé
+        Echec(fichier, L.F("cl.renommageKo", Path.GetFileName(partiel), erreur!.Message));
+        return null;
+    }
+
+    /// <summary>« nom (2).ext », « nom (3).ext »… : premier nom libre à côté du fichier.</summary>
+    private static string NomLibre(string chemin)
+    {
+        string dossier = Path.GetDirectoryName(chemin)!, nom = Path.GetFileNameWithoutExtension(chemin), ext = Path.GetExtension(chemin);
+        for (int i = 2; ; i++)
+        {
+            string c = Path.Combine(dossier, $"{nom} ({i}){ext}");
+            if (!File.Exists(c) && !File.Exists(c + ExtensionPartielle)) return c;
         }
     }
 
@@ -544,9 +630,9 @@ public sealed class ClientReception : Observable, IDisposable
                 lock (_enAttente) _enAttente.Add(new Verif(a.Session, a.Index, fichier, partiel, empreinte, DateTime.UtcNow));
                 if (_annonceCourante != null) VerifierEnAttente(_annonceCourante);
             }
-            else if (Finaliser(partiel, fichier, empreinte))
+            else if (Finaliser(partiel, fichier, empreinte) is string remarque)
             {
-                Reussite(a.Session, fichier, L.T("cl.nonVerifieDirect"));
+                Reussite(a.Session, fichier, L.T("cl.nonVerifieDirect") + remarque);
             }
         }
         else if (!_commence && !_abandon && _essais < 3 && code != 0)
@@ -595,7 +681,7 @@ public sealed class ClientReception : Observable, IDisposable
                     traitees.Add(v);
                     if (string.Equals(attendue, v.Empreinte, StringComparison.OrdinalIgnoreCase))
                     {
-                        if (Finaliser(v.Partiel, v.Fichier, v.Empreinte)) Reussite(v.Session, v.Fichier, L.T("cl.shaOk"));
+                        if (Finaliser(v.Partiel, v.Fichier, v.Empreinte) is string remarque) Reussite(v.Session, v.Fichier, L.T("cl.shaOk") + remarque);
                     }
                     else
                     {
@@ -607,7 +693,7 @@ public sealed class ClientReception : Observable, IDisposable
                 {
                     // Le serveur a disparu sans publier l'empreinte : le fichier reste, non vérifié
                     traitees.Add(v);
-                    if (Finaliser(v.Partiel, v.Fichier, v.Empreinte)) Reussite(v.Session, v.Fichier, L.T("cl.shaAbsent"));
+                    if (Finaliser(v.Partiel, v.Fichier, v.Empreinte) is string remarque) Reussite(v.Session, v.Fichier, L.T("cl.shaAbsent") + remarque);
                 }
             }
             _enAttente.RemoveAll(traitees.Contains);

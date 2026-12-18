@@ -135,6 +135,15 @@ File.WriteAllText(Path.Combine(racine, "client1", "petit.iso"), "ancienne versio
 bool pools = args.Contains("pools");
 int nbClients = int.Parse(args.FirstOrDefault(a => a.All(char.IsDigit)) ?? "2");
 if (pools) { serveur.ModePools = true; serveur.TaillePool = 1; }
+// Scénarios d'erreur : résultat attendu de la diffusion, et fichiers qui ne doivent pas arriver
+bool reussiteAttendue = true;
+var absentsAttendus = new HashSet<string>();
+if (args.Contains("personne"))
+{
+    // Aucun poste ne se connecte : la diffusion doit s'arrêter d'elle-même, en échec (udp-sender attendrait sans fin)
+    serveur.DelaiSansRecepteur = TimeSpan.FromSeconds(15);
+    reussiteAttendue = false;
+}
 for (int i = 1; i <= nbClients; i++)
 {
     var c = new ClientReception { Interface = lo, NomPoste = $"poste{i}", Dossier = Path.Combine(racine, $"client{i}"), CodeSalle = "salle-B12" };
@@ -174,16 +183,37 @@ if (args.Contains("arbo"))
 else
     foreach (var (nom, _) in tailles) serveur.AjouterFichier(Path.Combine(source, nom));
 
+// Ancienne version ouverte sur le poste 1 (VM lancée) : le fichier vérifié doit être gardé sous « petit (2).iso »
+FileStream? verrou = args.Contains("verrou")
+    ? new FileStream(Path.Combine(racine, "client1", "petit.iso"), FileMode.Open, FileAccess.Read, FileShare.Read) : null;
+if (args.Contains("illisible"))
+{
+    // Fichier source illisible (droits) : seul ce fichier échoue, les suivants partent, et la diffusion est un échec
+    Process("icacls", $"\"{Path.Combine(source, "été ü disque.vhdx")}\" /deny \"{Environment.UserName}\":(R)");
+    absentsAttendus.Add("été ü disque.vhdx");
+    reussiteAttendue = false;
+}
+if (args.Contains("manquant"))
+{
+    // Mode pools, fichier disparu du serveur : chaque groupe échoue ; les postes doivent être écartés après
+    // 2 groupes ratés et la diffusion se terminer seule (salle vide)
+    serveur.FinSalleVide = TimeSpan.FromSeconds(15);
+    File.Delete(Path.Combine(source, "vide.txt"));
+    absentsAttendus.Add("vide.txt");
+    reussiteAttendue = false;
+}
+
 var diff = serveur.DiffuserAsync();
 var limite = DateTime.UtcNow.AddSeconds(150);
+bool depasse = false;
 while (!diff.IsCompleted)
 {
     if (pools && serveur.Clients.Count(c => c.Servi) == nbClients) { Console.WriteLine("Tous les postes servis : arrêt"); serveur.Arreter(); }
-    if (DateTime.UtcNow > limite) { Console.WriteLine("TEMPS DÉPASSÉ"); serveur.Arreter(); }
+    if (DateTime.UtcNow > limite && !depasse) { Console.WriteLine("TEMPS DÉPASSÉ"); depasse = true; serveur.Arreter(); }
     await Task.Delay(1000);
     Console.WriteLine($"  global {serveur.PourcentageGlobal:0}% | " + string.Join(" | ", serveur.Fichiers.Select(f => $"{f.Nom}: {f.Etat} {f.Pourcentage:0}% {f.Detail}"))
         + " || " + string.Join(" | ", serveur.Clients.Select(c => $"{c.Poste}: {c.Etat} {c.Pourcentage:0}% {c.PoolTexte}"))
-        + $" || {serveur.Statut} || client2: {clients.Last().Statut}");
+        + $" || {serveur.Statut} || client2: {clients.LastOrDefault()?.Statut}");
 }
 await diff;
 await Task.Delay(2500);
@@ -200,26 +230,53 @@ if (args.Contains("deux"))
     Console.WriteLine($"Client1, 2e passage : {string.Join(" | ", clients[0].Historique.Take(tailles.Length).Select(h => $"{h.Nom}: {h.Detail}"))}");
 }
 
+if (args.Contains("illisible"))
+    Process("icacls", $"\"{Path.Combine(source, "été ü disque.vhdx")}\" /remove:d \"{Environment.UserName}\"");
+
 bool tout = true;
 foreach (var (c, i) in clients.Select((c, i) => (c, i + 1)))
     foreach (var (nom, _) in tailles)
     {
         string a = Path.Combine(source, nom), b = Path.Combine(racine, $"client{i}", nom);
+        if (verrou != null && i == 1 && nom == "petit.iso")
+        {
+            // L'ancienne version, ouverte, est intacte ; la nouvelle est à côté
+            bool garde = File.ReadAllText(b) == "ancienne version";
+            Console.WriteLine($"client1 petit.iso (ouvert) : {(garde ? "ancienne version intacte" : "MODIFIÉ")}");
+            tout &= garde;
+            b = Path.Combine(racine, "client1", "petit (2).iso");
+        }
+        if (absentsAttendus.Contains(nom))
+        {
+            bool absent = !File.Exists(b);
+            tout &= absent;
+            Console.WriteLine($"client{i} {nom} : {(absent ? "absent, comme attendu" : "PRÉSENT ALORS QU'IL NE DEVRAIT PAS")}");
+            continue;
+        }
         bool ok = File.Exists(b) && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(a))) == Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(b)));
         tout &= ok;
         Console.WriteLine($"client{i} {nom} : {(ok ? "IDENTIQUE" : "DIFFÉRENT/ABSENT")}");
     }
+verrou?.Dispose();
+Console.WriteLine($"Diffusion réussie selon le serveur : {serveur.DerniereDiffusionReussie} (attendu : {reussiteAttendue})");
+tout &= serveur.DerniereDiffusionReussie == reussiteAttendue && !depasse;
 foreach (var f in serveur.Fichiers) Console.WriteLine($"Envoi {f.Nom} : {f.Etat} — {f.Detail}");
-Console.WriteLine($"Historique client1 détails : {string.Join(" | ", clients[0].Historique.Select(h => $"{h.Nom}: {h.Detail}"))}");
+Console.WriteLine($"Historique client1 détails : {string.Join(" | ", clients.FirstOrDefault()?.Historique.Select(h => $"{h.Nom}: {h.Detail}") ?? [])}");
 Console.WriteLine($"Rapport : {serveur.DernierRapport}");
 foreach (var c in serveur.Clients) Console.WriteLine($"Alerte {c.Poste} : « {c.Alerte} »");
-Console.WriteLine($"Historique client1 : {string.Join(", ", clients[0].Historique.Select(h => $"{h.Nom}={h.Etat}"))}");
+Console.WriteLine($"Historique client1 : {string.Join(", ", clients.FirstOrDefault()?.Historique.Select(h => $"{h.Nom}={h.Etat}") ?? [])}");
 var partiels = Directory.EnumerateFiles(racine, "*" + ClientReception.ExtensionPartielle, SearchOption.AllDirectories).ToList();
 Console.WriteLine($"Fichiers partiels restants : {partiels.Count}");
 tout &= partiels.Count == 0;
 Console.WriteLine(tout ? "RÉSULTAT : OK" : "RÉSULTAT : ÉCHEC");
 foreach (var c in clients) c.Dispose();
 return tout ? 0 : 1;
+
+static void Process(string exe, string arguments)
+{
+    using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, arguments) { UseShellExecute = false, RedirectStandardOutput = true })!;
+    p.WaitForExit();
+}
 
 /// <summary>Flux de sortie qui casse après 3 écritures (comme un tube dont udp-sender s'est arrêté).</summary>
 sealed class SortieCassee : Stream
