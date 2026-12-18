@@ -19,6 +19,7 @@ public partial class FenetrePrincipale : Window
     {
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher));
         InitializeComponent();
+        Ecran.Ajuster(this, Defilement, Contenu);
 
         var reglages = Reglages.Charger<ReglagesClient>("client");
         var interfaces = OutilsReseau.Interfaces();

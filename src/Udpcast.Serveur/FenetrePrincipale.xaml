@@ -4,10 +4,12 @@
         xmlns:core="clr-namespace:Udpcast.Core;assembly=Udpcast.Core"
         xmlns:w="clr-namespace:Udpcast.Wpf"
         Title="{DynamicResource T.s.titreFenetre}"
-        Width="1180" Height="760" MinWidth="960" MinHeight="600"
+        Width="1180" Height="760" MinWidth="920" MinHeight="480"
         WindowStartupLocation="CenterScreen">
 
-    <Grid Margin="20">
+    <!-- Fenêtre plus petite que le contenu (petit écran, zoom 150 %) : le contenu défile verticalement au lieu d'être rogné -->
+    <ScrollViewer x:Name="Defilement" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <Grid x:Name="Contenu" Margin="20" MinHeight="540">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -436,11 +438,11 @@
                         <StackPanel Margin="26,6,0,0" Visibility="{Binding ModePools, Converter={StaticResource Visible}}">
                             <TextBlock Style="{StaticResource Secondaire}" TextWrapping="Wrap"
                                        Text="{DynamicResource T.s.poolsAide}" />
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <WrapPanel Margin="0,6,0,0">
                                 <TextBlock Text="{DynamicResource T.s.poolIncomplet}" VerticalAlignment="Center" />
                                 <TextBox Width="64" Margin="6,0" Text="{Binding AttentePool, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource T.s.poolIncomplet}" />
                                 <TextBlock Text="{DynamicResource T.s.secondesJamais}" VerticalAlignment="Center" />
-                            </StackPanel>
+                            </WrapPanel>
                         </StackPanel>
 
                         <!-- Mode normal : condition de départ -->
@@ -501,14 +503,14 @@
                                 <CheckBox Content="{DynamicResource T.s.direct}" Margin="0,8,0,0"
                                           IsChecked="{Binding ModeDirect}"
                                           ToolTip="{DynamicResource T.s.directInfo}" />
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
+                                <WrapPanel Margin="0,8,0,0">
                                     <TextBlock Text="{DynamicResource T.s.coeurs}" VerticalAlignment="Center" />
                                     <TextBox Width="56" Margin="8,0" Text="{Binding Coeurs, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{DynamicResource T.s.coeurs}"
                                              ToolTip="{DynamicResource T.s.coeursInfo}" />
                                     <TextBlock Style="{StaticResource Secondaire}" VerticalAlignment="Center">
                                         <Run Text="{DynamicResource T.s.coeursAide1}" /> <Run Text="{x:Static core:ServeurDiffusion.CoeursDisponiblesTexte}" /> <Run Text="{DynamicResource T.s.coeursAide2}" />
                                     </TextBlock>
-                                </StackPanel>
+                                </WrapPanel>
                                 <CheckBox Content="{DynamicResource T.s.rdv}" Margin="0,8,0,0"
                                           IsChecked="{Binding RendezVousMulticast}"
                                           ToolTip="{DynamicResource T.s.rdvInfo}" />
@@ -530,4 +532,5 @@
             <ListBox x:Name="ListeJournal" Height="140" Margin="0,8,0,0" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
         </Expander>
     </Grid>
+    </ScrollViewer>
 </Window>

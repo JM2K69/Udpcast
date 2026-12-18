@@ -164,6 +164,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         if (quand <= DateTime.Now) throw new ArgumentException(L.T("sv.dateFuture"));
         Programmation = quand;
         Journal?.Invoke(L.F("sv.programmeeLe", quand));
+        if (!EnCours && !Bloque) Statut = L.F("sv.progStatut", JourTexte(quand), quand);
     }
 
     public void AnnulerProgrammation()
@@ -178,9 +179,12 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     {
         if (Programmation is not DateTime p) { ProgrammationTexte = L.T("sv.aucuneProg"); return; }
         var reste = p - DateTime.Now;
-        string jour = p.Date == DateTime.Today ? L.T("sv.aujourdhui") : p.Date == DateTime.Today.AddDays(1) ? L.T("sv.demain") : p.ToString("dddd d MMMM", L.Culture);
-        ProgrammationTexte = L.F("sv.progTexte", jour, p, OutilsReseau.Duree(reste < TimeSpan.Zero ? TimeSpan.Zero : reste));
+        ProgrammationTexte = L.F("sv.progTexte", JourTexte(p), p, OutilsReseau.Duree(reste < TimeSpan.Zero ? TimeSpan.Zero : reste));
     }
+
+    private static string JourTexte(DateTime p) =>
+        p.Date == DateTime.Today ? L.T("sv.aujourdhui") : p.Date == DateTime.Today.AddDays(1) ? L.T("sv.demain")
+        : L.F("sv.leJour", p);
 
     private void VerifierProgrammation()
     {
@@ -194,7 +198,8 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             Journal?.Invoke(L.T("sv.heureAtteinte"));
             Ui(() => _ = DiffuserAsync());
         }
-        else Statut = ProgrammationTexte;
+        // Le compte à rebours est dans le bandeau de programmation, pas dans le statut : recopié chaque seconde, il
+        // effaçait le résultat de la diffusion précédente et faisait parler le lecteur d'écran sans arrêt
     }
 
     private string? _dernierRapport;
@@ -644,7 +649,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         _diffusion = new CancellationTokenSource();
         var jeton = _diffusion.Token;
         var liste = Fichiers.ToList();
-        foreach (var c in Instantane()) { c.Retards = 0; c.Abandonne = false; }   // alertes comptées sur toute la diffusion
+        foreach (var c in Instantane()) { c.Retards = 0; c.Abandonne = false; c.Manque = null; }   // alertes comptées sur toute la diffusion
         string? descCompression = Compression && !ModeDirect ? L.F("sv.descCompression", NomProfil(Profil), CoeursEffectifs) : null;
         var rapport = new Rapport(DateTime.Now, liste, ModePools, descCompression, !ModeDirect, DebitMbits);
         _rapport = rapport;
@@ -736,7 +741,19 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                 toutReussi &= postesPools.Count > 0
                               && Instantane().Where(c => postesPools.Contains(c.Poste)).All(c => c.Servi);
             DerniereDiffusionReussie = toutReussi && !interrompu && !_aucunRecepteur;
-            Statut = interrompu ? L.T("sv.arretee") : L.T("sv.terminee");
+            // Postes qui n'ont pas tout reçu : signalés (rouge, « incomplet ») jusqu'à la diffusion suivante
+            var incomplets = sessionNormale != null
+                ? Instantane().Where(c => c.Session == sessionNormale && c.Reussis < liste.Count).ToList()
+                : Instantane().Where(c => postesPools.Contains(c.Poste) && !c.Servi).ToList();
+            foreach (var c in incomplets)
+            {
+                int recus = c.Session == sessionNormale || c.Session == sessionPool ? c.Reussis : 0;
+                Ui(() => c.Manque = (recus, liste.Count));
+            }
+            Statut = interrompu ? L.T("sv.arretee")
+                   : incomplets.Count > 0 ? L.F("sv.termineeEchecs", incomplets.Count)
+                   : !DerniereDiffusionReussie ? L.T("sv.termineeIncomplete")
+                   : L.T("sv.terminee");
             Journal?.Invoke(Statut);
 
             if (sessionNormale != null)
@@ -867,7 +884,8 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                                       Environment.MachineName, postes, pool,
                                       Compression: ModeDirect || !Compression ? null : "gzip",
                                       Verification: !ModeDirect,
-                                      RendezVous: RendezVousMulticast ? Constantes.GroupeRendezVous : null);
+                                      RendezVous: RendezVousMulticast ? Constantes.GroupeRendezVous : null,
+                                      ForcerEnvoi: !IgnorerPresents);
             long avant = dejaEnvoye;
             bool ok = await EnvoyerFichier(f, annonce,
                                            octets => Ui(() => PourcentageGlobal = total > 0 ? 100.0 * (avant + octets) / total : 100),

@@ -377,7 +377,7 @@ public sealed class ClientReception : Observable, IDisposable
         if (Courant != null || Bloque) return;
         Statut = !Actif ? L.T("cl.pause")
                : !ServeurTrouve ? (DateTime.UtcNow - _rechercheDepuis > DelaiAideRecherche
-                                   ? L.F("cl.aucunServeur", (int)DelaiAideRecherche.TotalSeconds) : L.T("cl.attenteServeur"))
+                                   ? L.T("cl.aucunServeur") : L.T("cl.attenteServeur"))
                : NonEntendu ? L.F("cl.nonEntendu", Constantes.PortEtats)
                : _annonceCourante?.Message is { Length: > 0 } m ? L.Choisir(m)
                : L.T("cl.pret");
@@ -407,7 +407,7 @@ public sealed class ClientReception : Observable, IDisposable
 
         // Déjà présent ? (même taille et même SHA-256 que l'original, d'après le cache d'empreintes)
         string? attendue = a.SessionEmpreintes == a.Session ? a.Empreintes?.GetValueOrDefault(a.Index) : null;
-        if (attendue != null && File.Exists(chemin) && new FileInfo(chemin).Length == a.Taille
+        if (attendue != null && !a.ForcerEnvoi && File.Exists(chemin) && new FileInfo(chemin).Length == a.Taille
             && string.Equals(_cache.Lire(chemin), attendue, StringComparison.OrdinalIgnoreCase))
         {
             lock (_presents)
@@ -779,7 +779,7 @@ public sealed class ClientReception : Observable, IDisposable
                 if (!ServeurTrouve && !Bloque)
                 {
                     bool longue = DateTime.UtcNow - _rechercheDepuis > DelaiAideRecherche;
-                    if (longue && !_aideRechercheDonnee) Journal?.Invoke(L.F("cl.aucunServeur", (int)DelaiAideRecherche.TotalSeconds));
+                    if (longue && !_aideRechercheDonnee) Journal?.Invoke(L.T("cl.aucunServeur"));
                     _aideRechercheDonnee = longue;
                     MajStatut();
                 }

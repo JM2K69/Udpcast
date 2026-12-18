@@ -115,7 +115,7 @@ public sealed class ClientConnu : Observable
     /// </summary>
     public string Categorie =>
         !EnLigne ? "horsligne"
-        : Abandonne || Etat.StartsWith(EtatsClient.Erreur, StringComparison.Ordinal) ? "erreur"
+        : Abandonne || Manque != null || Etat.StartsWith(EtatsClient.Erreur, StringComparison.Ordinal) ? "erreur"
         : Retards >= SeuilLent ? "lent"
         : Etat == EtatsClient.Connexion || Etat == EtatsClient.Reception || Etat == EtatsClient.Verification ? "actif"
         : Etat == EtatsClient.Desactive ? "pause"
@@ -195,7 +195,15 @@ public sealed class ClientConnu : Observable
     /// <summary>udp-sender a retiré ce poste du transfert en cours (trop lent ou muet).</summary>
     public bool Abandonne { get => _abandonne; set { if (Changer(ref _abandonne, value)) { Notifier(nameof(Alerte)); MajResume(); } } }
 
-    public string Alerte => Abandonne ? L.T("sv.alerteRetire") : Retards >= SeuilLent ? L.F("sv.alerteLent", Retards) : "";
+    public string Alerte => Manque is (int recus, int total) ? L.F("sv.alerteIncomplet", recus, total)
+                          : Abandonne ? L.T("sv.alerteRetire") : Retards >= SeuilLent ? L.F("sv.alerteLent", Retards) : "";
+
+    private (int Recus, int Total)? _manque;
+    /// <summary>
+    /// Fin de diffusion : le poste n'a pas tout reçu (fichiers reçus et vérifiés / total). Gardé jusqu'à la diffusion
+    /// suivante : sinon le poste repassait au vert « prêt » 10 s après son échec, et tout paraissait réussi.
+    /// </summary>
+    public (int Recus, int Total)? Manque { get => _manque; set { if (Changer(ref _manque, value)) { Notifier(nameof(Alerte)); MajResume(); } } }
 
     /// <summary>
     /// Nombre d'attentes de l'émetteur à partir duquel un poste est signalé « lent » : une attente isolée arrive

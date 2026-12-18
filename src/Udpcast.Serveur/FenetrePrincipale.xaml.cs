@@ -31,12 +31,14 @@ public partial class FenetrePrincipale : Window
     private bool _ouvertureKo;
     /// <summary>--diffuser : fenêtre fermée à la main (arrêt demandé) / fin écrite, l'application peut se fermer.</summary>
     private bool _arretAuto, _finAuto;
+    private DateTime? _programmationSuspendue;
 
     public FenetrePrincipale()
     {
         // Les mises à jour venant des threads réseau sont renvoyées vers le thread de l'interface
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher));
         InitializeComponent();
+        Ecran.Ajuster(this, Defilement, Contenu);
 
         var reglages = Reglages.Charger<ReglagesServeur>("serveur");
         var interfaces = OutilsReseau.Interfaces();
@@ -129,6 +131,13 @@ public partial class FenetrePrincipale : Window
         catch (SocketException e)
         {
             _ouvertureKo = true;
+            // Serveur bloqué : la programmation n'aurait jamais lieu ; elle est suspendue (gardée dans les réglages)
+            if (_serveur.Programmation is DateTime suspendue)
+            {
+                _programmationSuspendue = suspendue;
+                _serveur.AnnulerProgrammation();
+                Journaliser(L.F("s.progSuspendue", suspendue));
+            }
             _serveur.Bloquer(L.T("s.serveurBloque"));
             BoutonDiffuser.IsEnabled = false;
             BoutonProgrammer.IsEnabled = false;
@@ -395,7 +404,7 @@ public partial class FenetrePrincipale : Window
         CodeSalle = _serveur.CodeSalle,
         IgnorerPresents = _serveur.IgnorerPresents,
         RendezVousMulticast = _serveur.RendezVousMulticast,
-        Programmation = _serveur.Programmation,
+        Programmation = _serveur.Programmation ?? _programmationSuspendue,
         Elements = _serveur.Fichiers.Select(f => new ElementEnregistre { Chemin = f.Chemin, Relatif = f.Nom })
                                     .Concat(_introuvables.Where(i => !_serveur.Fichiers.Any(f => string.Equals(f.Chemin, i.Chemin, StringComparison.OrdinalIgnoreCase))))
                                     .ToList(),

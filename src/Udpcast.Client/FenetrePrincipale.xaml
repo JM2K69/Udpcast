@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:w="clr-namespace:Udpcast.Wpf"
         Title="{DynamicResource T.k.titreFenetre}"
-        Width="820" Height="780" MinWidth="640" MinHeight="680"
+        Width="860" Height="780" MinWidth="660" MinHeight="480"
         WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
@@ -13,7 +13,9 @@
         </ContextMenu>
     </Window.Resources>
 
-    <Grid Margin="20">
+    <!-- Fenêtre plus petite que le contenu (petit écran, zoom 150 %) : le contenu défile verticalement au lieu d'être rogné -->
+    <ScrollViewer x:Name="Defilement" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <Grid x:Name="Contenu" Margin="20" MinHeight="600">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -48,7 +50,7 @@
                 <TextBlock Text="{DynamicResource T.k.titre}" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <TextBlock Style="{StaticResource Secondaire}" TextTrimming="CharacterEllipsis"><Run Text="{DynamicResource T.k.cePoste}" /> <Run Text="{Binding NomPoste, Mode=OneWay}" /></TextBlock>
             </StackPanel>
-            <Border Grid.Column="2" VerticalAlignment="Center" CornerRadius="14" Padding="14,6" Margin="16,0,0,0" MaxWidth="400"
+            <Border Grid.Column="2" VerticalAlignment="Center" CornerRadius="14" Padding="14,6" Margin="16,0,0,0" MaxWidth="300"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                     ToolTip="{Binding ServeurTexte}">
@@ -254,4 +256,5 @@
                      AutomationProperties.Name="{DynamicResource T.c.journal}" />
         </Expander>
     </Grid>
+    </ScrollViewer>
 </Window>

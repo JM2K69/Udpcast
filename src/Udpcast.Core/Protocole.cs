@@ -74,7 +74,8 @@ public sealed record Annonce(
     Dictionary<int, string>? Empreintes = null, // index du fichier -> SHA-256 (hexadécimal), fichier annoncé et précédents seulement
     string[]? Vus = null,               // postes dont le serveur reçoit les états : un client absent de la liste n'est pas entendu
     string? RendezVous = null,          // adresse multicast de rendez-vous d'udpcast (null = broadcast)
-    string? IdServeur = null);          // identifiant de l'instance du serveur (un serveur émet sur plusieurs cartes, donc plusieurs IP)
+    string? IdServeur = null,          // identifiant de l'instance du serveur (un serveur émet sur plusieurs cartes, donc plusieurs IP)
+    bool ForcerEnvoi = false);          // « Ne pas renvoyer les fichiers déjà présents » décoché : le poste reçoit même s'il a le fichier
 
 /// <summary>Message envoyé par un client (unicast vers le serveur) environ une fois par seconde.</summary>
 public sealed record EtatClient(

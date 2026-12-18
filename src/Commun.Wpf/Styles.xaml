@@ -9,6 +9,17 @@
     <w:Attenuer x:Key="Attenuer" />
     <w:Moins x:Key="Moins" />
 
+    <!-- Libellés de cases à cocher et de boutons radio : retour à la ligne au lieu d'être coupés net dans les colonnes étroites -->
+    <DataTemplate x:Key="TexteRetour">
+        <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+    </DataTemplate>
+    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+        <Setter Property="ContentTemplate" Value="{StaticResource TexteRetour}" />
+    </Style>
+    <Style TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
+        <Setter Property="ContentTemplate" Value="{StaticResource TexteRetour}" />
+    </Style>
+
     <!-- Couleurs d'état des postes : fixes, indépendantes de la couleur d'accentuation de Windows
          (un accent gris rendait « en cours » identique à « hors ligne ») -->
     <SolidColorBrush x:Key="EtatActif" Color="#3B8EEA" />
