@@ -15,7 +15,6 @@ public sealed class FichierDiffusion : Observable
         var fi = new FileInfo(Chemin);
         Taille = fi.Length;
         _dateModification = fi.LastWriteTimeUtc;
-        L.Changee += () => Notifier(null);
     }
 
     private DateTime _dateModification;
@@ -99,7 +98,6 @@ public sealed class ClientConnu : Observable
     {
         Poste = poste;
         Ip = ip;
-        L.Changee += () => Notifier(null);   // textes calculés réaffichés dans la nouvelle langue
     }
 
     public string Poste { get; }
@@ -222,7 +220,6 @@ public sealed class FichierRecu : Observable
         Nom = nom;
         Taille = taille;
         Chemin = chemin;
-        L.Changee += () => Notifier(null);
     }
 
     public string Nom { get; }
@@ -234,9 +231,20 @@ public sealed class FichierRecu : Observable
     public string Heure => Debut.ToString("HH:mm");
 
     private string _etat = EtatsClient.Connexion;
-    public string Etat { get => _etat; set { if (Changer(ref _etat, value)) Notifier(nameof(EtatTexte)); } }
+    public string Etat { get => _etat; set { if (Changer(ref _etat, value)) { Notifier(nameof(EtatTexte)); MajInfos(); } } }
     /// <summary>État traduit pour l'affichage (Etat reste la valeur du protocole).</summary>
     public string EtatTexte => L.EtatClient(Etat);
+
+    /// <summary>État et détail complets (la ligne les tronque) : infobulle et description pour les lecteurs d'écran.</summary>
+    public string Resume => Detail.Length > 0 ? $"{EtatTexte} — {Detail}" : EtatTexte;
+    /// <summary>Infobulle de la ligne : le conseil « double-clic » seulement si le fichier est là.</summary>
+    public string InfoBulle => Reussi ? Resume + "\n" + L.T("k.dblClic") : Resume;
+
+    private void MajInfos()
+    {
+        Notifier(nameof(Resume));
+        Notifier(nameof(InfoBulle));
+    }
 
     private long _octets;
     public long Octets { get => _octets; set => Changer(ref _octets, value); }
@@ -245,10 +253,10 @@ public sealed class FichierRecu : Observable
     public double Pourcentage { get => _pourcentage; set => Changer(ref _pourcentage, value); }
 
     private string _detail = "";
-    public string Detail { get => _detail; set => Changer(ref _detail, value); }
+    public string Detail { get => _detail; set { if (Changer(ref _detail, value)) MajInfos(); } }
 
     private bool _reussi;
-    public bool Reussi { get => _reussi; set => Changer(ref _reussi, value); }
+    public bool Reussi { get => _reussi; set { if (Changer(ref _reussi, value)) MajInfos(); } }
 }
 
 /// <summary>Calcule débit et temps restant à partir des octets transférés.</summary>

@@ -13,6 +13,12 @@ public static class InstanceUnique
     private static Mutex? _verrou;   // gardé pendant toute la vie du processus
 
     /// <summary>
+    /// Après un refus : la fenêtre de l'autre instance a été ramenée au premier plan. Faux si elle est dans une autre
+    /// session Windows, lancée par une tâche planifiée, ou encore en démarrage : il faut alors le dire.
+    /// </summary>
+    public static bool AutreRamenee { get; private set; }
+
+    /// <summary>
     /// Renvoie true si aucune autre instance n'est ouverte. Sinon, ramène éventuellement sa fenêtre au premier plan
     /// et renvoie false : l'appelant doit alors se fermer.
     /// </summary>
@@ -32,11 +38,11 @@ public static class InstanceUnique
 
         _verrou?.Dispose();
         _verrou = null;
-        if (ramenerAutre) RamenerAutre();
+        AutreRamenee = ramenerAutre && RamenerAutre();
         return false;
     }
 
-    private static void RamenerAutre()
+    private static bool RamenerAutre()
     {
         using var moi = Process.GetCurrentProcess();
         foreach (var p in Process.GetProcessesByName(moi.ProcessName))
@@ -46,9 +52,10 @@ public static class InstanceUnique
                 if (p.Id == moi.Id || p.MainWindowHandle == IntPtr.Zero) continue;
                 if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9);   // SW_RESTORE
                 SetForegroundWindow(p.MainWindowHandle);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr fenetre);

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Udpcast.Core;
@@ -13,6 +14,8 @@ namespace Udpcast.Client;
 public partial class FenetrePrincipale : Window
 {
     private readonly ClientReception _client;
+    /// <summary>Carte enregistrée absente au démarrage (réseau pas prêt, adaptateur USB débranché) : gardée tant qu'on n'en choisit pas une autre.</summary>
+    private string? _carteAbsente;
     private readonly ObservableCollection<string> _journal = new();
 
     public FenetrePrincipale()
@@ -31,8 +34,12 @@ public partial class FenetrePrincipale : Window
             Actif = reglages.Actif,
             CodeSalle = reglages.CodeSalle,
         };
+        if (!string.IsNullOrWhiteSpace(reglages.InterfaceIp) && _client.Interface.EstAuto)
+            _carteAbsente = reglages.InterfaceIp;   // réseau pas prêt au démarrage : le choix est gardé
         if (!string.IsNullOrWhiteSpace(reglages.Dossier)) _client.Dossier = reglages.Dossier;
         _client.Journal += Journaliser;
+        if (_carteAbsente != null) Journaliser(L.F("s.carteAbsente", _carteAbsente));
+        _client.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ClientReception.Interface)) _carteAbsente = null; };
         DataContext = _client;
         ListeJournal.ItemsSource = _journal;
         Traduction.BrancherChoix(ChoixLangue, () =>
@@ -78,7 +85,12 @@ public partial class FenetrePrincipale : Window
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_client.Dossier}\"") { UseShellExecute = true });
     }
 
-    private void AfficherFichier(object sender, System.Windows.Input.MouseButtonEventArgs e) => AfficherSelection();
+    /// <summary>Double-clic sur une ligne (pas sur la barre de défilement ni dans le vide).</summary>
+    private void AfficherFichier(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject o && ItemsControl.ContainerFromElement(ListeHistorique, o) is ListBoxItem)
+            AfficherSelection();
+    }
 
     private void AfficherFichierMenu(object sender, RoutedEventArgs e)
     {
@@ -102,8 +114,10 @@ public partial class FenetrePrincipale : Window
 
     private void Annuler(object sender, RoutedEventArgs e)
     {
-        if (MessageBox.Show(L.T("k.msgAnnuler"), Title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
-            _client.Annuler();
+        var fichier = _client.Courant;   // celui que l'utilisateur voit au moment de cliquer
+        if (fichier != null &&
+            MessageBox.Show(L.T("k.msgAnnuler"), Title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            _client.Annuler(fichier);
     }
 
     private void PareFeu(object sender, RoutedEventArgs e)
@@ -116,7 +130,7 @@ public partial class FenetrePrincipale : Window
     private void Sauver() => Reglages.Sauver("client", new ReglagesClient
     {
         Langue = L.Langue,
-        InterfaceIp = _client.Interface.EstAuto ? null : _client.Interface.Ip.ToString(),
+        InterfaceIp = _client.Interface.EstAuto ? _carteAbsente : _client.Interface.Ip.ToString(),
         Dossier = _client.Dossier,
         Actif = _client.Actif,
         CodeSalle = _client.CodeSalle,
@@ -124,7 +138,8 @@ public partial class FenetrePrincipale : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (_client.EnReception &&
+        // Réception en cours, ou fichier reçu qui attend sa vérification : fermer les perdrait
+        if ((_client.EnReception || _client.VerificationEnCours) &&
             MessageBox.Show(L.T("k.msgQuitter"), Title,
                             MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
         {

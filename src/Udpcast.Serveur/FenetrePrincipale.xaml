@@ -102,9 +102,13 @@
                                     </StackPanel>
                                 </Button>
                                 <Button Click="Vider" Content="{DynamicResource T.s.toutRetirer}" ToolTip="{DynamicResource T.s.viderInfo}"
-                                        IsEnabled="{Binding Fichiers.Count}" />
+                                        IsEnabled="{Binding PeutVider}" />
                             </StackPanel>
                         </DockPanel>
+                        <!-- Fichiers enregistrés introuvables (partage non monté, clé retirée) : signalés, « Tout retirer » les oublie -->
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Secondaire}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                   Text="{Binding IntrouvablesTexte}" Visibility="{Binding Introuvables, Converter={StaticResource Visible}}" />
 
                         <Grid>
                             <ListBox x:Name="ListeFichiers" ItemsSource="{Binding Fichiers}" HorizontalContentAlignment="Stretch"
@@ -225,13 +229,17 @@
                         <Border DockPanel.Dock="Top" CornerRadius="6" Padding="10,6" Margin="0,-4,0,10"
                                 Background="{DynamicResource SubtleFillColorSecondaryBrush}"
                                 Visibility="{Binding ModePools, Converter={StaticResource Visible}}">
-                            <TextBlock>
-                                <Run Text="{DynamicResource T.s.salleAttente}" />
-                                <Run Text="{Binding NombreEnAttente, Mode=OneWay}" FontWeight="SemiBold" />
-                                <Run Text="/" /><Run Text="{Binding TaillePool, Mode=OneWay}" />
-                                <Run Text="{DynamicResource T.s.poolEnCours}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <Run Text="{Binding PoolCourant, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                            </TextBlock>
+                            <WrapPanel>
+                                <TextBlock Margin="0,0,12,0">
+                                    <Run Text="{DynamicResource T.s.salleAttente}" />
+                                    <Run Text="{Binding NombreEnAttente, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="/" /><Run Text="{Binding TaillePool, Mode=OneWay}" />
+                                </TextBlock>
+                                <!-- Numéro du groupe : seulement pendant une diffusion (« groupe en cours : 0 » n'avait pas de sens) -->
+                                <TextBlock Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           Visibility="{Binding PoolCourant, Converter={StaticResource Visible}}">
+                                    <Run Text="{DynamicResource T.s.poolEnCours}" /> <Run Text="{Binding PoolCourant, Mode=OneWay}" />
+                                </TextBlock>
+                            </WrapPanel>
                         </Border>
                         <Grid>
                             <ListBox ItemsSource="{Binding Clients}" HorizontalContentAlignment="Stretch"
@@ -324,6 +332,7 @@
                                     <TextBlock Style="{StaticResource Secondaire}" TextWrapping="Wrap" TextAlignment="Center"
                                                Text="{DynamicResource T.s.aucunClient}" />
                                     <Button HorizontalAlignment="Center" Margin="0,10,0,0" Click="PareFeu"
+                                            ToolTip="{DynamicResource T.s.parefeuInfo}"
                                             AutomationProperties.Name="{DynamicResource T.s.ouvrirParefeu}">
                                         <StackPanel Orientation="Horizontal">
                                             <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE83D;" Margin="0,0,8,0" />
@@ -397,7 +406,7 @@
                                     <TextBlock Text="{DynamicResource T.s.arreter}" />
                                 </StackPanel>
                             </Button>
-                            <Button Click="OuvrirRapport" Padding="12,8" IsEnabled="{Binding RapportDisponible}"
+                            <Button Click="OuvrirRapport" Padding="12,8" IsEnabled="{Binding RapportDisponible}" ToolTipService.ShowOnDisabled="True"
                                     ToolTip="{DynamicResource T.s.rapportInfo}" AutomationProperties.Name="{DynamicResource T.s.rapportInfo}">
                                 <w:Glyphe Style="{StaticResource Icone}" FontSize="14" Text="&#xE9F9;" />
                             </Button>
@@ -411,7 +420,10 @@
 
                 <Border Style="{StaticResource Carte}" Padding="0">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel IsEnabled="{Binding Inactif}" Margin="16">
+                    <!-- Pendant une diffusion, les réglages sont grisés mais restent lisibles : « Avancé » s'ouvre toujours,
+                         et « Dossier des rapports… » reste utilisable -->
+                    <StackPanel Margin="16">
+                    <StackPanel IsEnabled="{Binding Inactif}">
                         <TextBlock Style="{StaticResource TitreCarte}" Text="{DynamicResource T.s.reglages}" Margin="0,0,0,2" />
 
                         <TextBlock Style="{StaticResource Etiquette}" Text="{DynamicResource T.c.codeSalle}" />
@@ -474,8 +486,10 @@
                         <TextBlock Style="{StaticResource Secondaire}" TextWrapping="Wrap" Margin="0,6,0,0"
                                    Text="{DynamicResource T.s.programmerAide}" />
 
+                    </StackPanel>
                         <Expander Header="{DynamicResource T.s.avance}" Margin="0,12,0,0">
                             <StackPanel Margin="0,8,0,0">
+                            <StackPanel IsEnabled="{Binding Inactif}">
                                 <TextBlock Style="{StaticResource Etiquette}" Margin="0,0,0,4">
                                     <Run Text="{DynamicResource T.s.debit}" />
                                     <Run Text="{Binding DebitMbits, Mode=OneWay}" /><Run Text=" Mbit/s" />
@@ -517,6 +531,7 @@
                                           ToolTip="{DynamicResource T.s.rdvInfo}" />
                                 <CheckBox Content="{DynamicResource T.s.duplex}" Margin="0,8,0,0" IsChecked="{Binding FullDuplex}"
                                           ToolTip="{DynamicResource T.s.duplexInfo}" />
+                            </StackPanel>
                                 <Button Content="{DynamicResource T.s.dossierRapports}" Margin="0,8,0,0"
                                         HorizontalAlignment="Stretch" Click="OuvrirDossierRapports" />
                             </StackPanel>

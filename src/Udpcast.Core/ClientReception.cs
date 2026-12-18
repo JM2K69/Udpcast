@@ -50,7 +50,7 @@ public sealed class ClientReception : Observable, IDisposable
                 Notifier(nameof(Dossier));   // le champ réaffiche le dossier gardé
                 return;
             }
-            if (Changer(ref _dossier, v) && _ecoute != null) _ = Inventorier();
+            if (Changer(ref _dossier, v) && _ecoute != null) _ = Task.Run(Inventorier);
         }
     }
 
@@ -60,7 +60,12 @@ public sealed class ClientReception : Observable, IDisposable
     public InterfaceReseau Interface
     {
         get => _interface;
-        set { if (Changer(ref _interface, value) && _ecoute != null) OuvrirEcoute(); }
+        set
+        {
+            if (!Changer(ref _interface, value) || _ecoute == null) return;
+            try { OuvrirEcoute(); }
+            catch (SocketException ex) { Journal?.Invoke(L.F("cl.erreurInterne", ex.Message)); }
+        }
     }
 
     private bool _actif = true;
@@ -149,7 +154,7 @@ public sealed class ClientReception : Observable, IDisposable
         ServeurTexte = L.Retraduire(ServeurTexte);
         DerniereAnnonce = L.Retraduire(DerniereAnnonce);
         Notifier(nameof(TitreEtat));
-        foreach (var f in Historique) f.Detail = L.Retraduire(f.Detail);
+        foreach (var f in Historique) { f.Detail = L.Retraduire(f.Detail); f.RafraichirTextes(); }
         MajStatut();
     }
 
@@ -162,7 +167,7 @@ public sealed class ClientReception : Observable, IDisposable
         // Thread dédié, prioritaire : l'état part chaque seconde même si le poste est très chargé
         // (réception, décompression, écriture disque), sinon le serveur croirait le poste déconnecté.
         new Thread(BoucleEtat) { Name = "Udpcast - état", IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
-        _ = Inventorier();
+        _ = Task.Run(Inventorier);
     }
 
     /// <summary>
@@ -173,6 +178,7 @@ public sealed class ClientReception : Observable, IDisposable
     {
         string dossier = Dossier;
         if (!Directory.Exists(dossier)) return;
+        NettoyerPartiels(dossier);
         int calcules = 0;
         foreach (var chemin in Directory.EnumerateFiles(dossier, "*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
         {
@@ -188,25 +194,80 @@ public sealed class ClientReception : Observable, IDisposable
         if (calcules > 0) Journal?.Invoke(L.F("cl.inventaire", calcules, dossier));
     }
 
-    /// <summary>Carte réseau branchée, débranchée ou reconfigurée : l'abonnement au groupe est refait.</summary>
+    /// <summary>
+    /// Fichiers « .udpcast-part » laissés par une réception interrompue (plantage, coupure de courant) depuis plus
+    /// d'un jour : supprimés, sinon le disque se remplit peu à peu. Ceux en cours d'utilisation sont gardés.
+    /// </summary>
+    private void NettoyerPartiels(string dossier)
+    {
+        var enCours = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (Courant is FichierRecu c) enCours.Add(c.Chemin + ExtensionPartielle);
+        lock (_enAttente) foreach (var v in _enAttente) enCours.Add(v.Partiel);
+        int n = 0;
+        long octets = 0;
+        try
+        {
+            foreach (var p in Directory.EnumerateFiles(dossier, "*" + ExtensionPartielle, new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
+            {
+                var fi = new FileInfo(p);
+                if (enCours.Contains(p) || DateTime.UtcNow - fi.LastWriteTimeUtc < TimeSpan.FromDays(1)) continue;
+                try { long t = fi.Length; fi.Delete(); n++; octets += t; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (n > 0) Journal?.Invoke(L.F("cl.partielsSupprimes", n, OutilsReseau.Taille(octets)));
+    }
+
+    /// <summary>
+    /// Carte réseau branchée, débranchée ou reconfigurée, sortie de veille : l'abonnement au groupe est refait,
+    /// aussi pour une carte choisie à la main (Windows a pu le perdre).
+    /// </summary>
     private void CartesChangees(object? sender, EventArgs e)
     {
-        if (!Interface.EstAuto || _fermeture.IsCancellationRequested) return;
+        if (_fermeture.IsCancellationRequested) return;
         try { OuvrirEcoute(); }
         catch (SocketException ex) { Journal?.Invoke(L.F("cl.erreurInterne", ex.Message)); }
     }
 
+    private readonly object _verrouEcoute = new();
+
+    /// <summary>
+    /// Ouvre (ou rouvre) l'écoute des annonces. La nouvelle socket remplace l'ancienne une fois prête : si elle
+    /// échoue, l'ancienne continue d'écouter. Lève une SocketException seulement si le port ne peut pas être ouvert.
+    /// </summary>
     private void OuvrirEcoute()
     {
-        _ecoute?.Dispose();
-        var s = new UdpClient(AddressFamily.InterNetwork) { ExclusiveAddressUse = false };
-        s.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-        s.Client.Bind(new IPEndPoint(IPAddress.Any, Constantes.PortAnnonces));
-        // « Automatique » : abonnement sur chaque carte. Avec 0.0.0.0, Windows n'abonne que la carte de sa route
-        // par défaut, et un serveur joignable par une autre carte n'était jamais entendu.
-        OutilsReseau.RejoindreGroupe(s, IPAddress.Parse(Constantes.GroupeControle), Interface);
-        _ecoute = s;
-        _ = Task.Run(() => BoucleAnnonces(s));
+        lock (_verrouEcoute)   // appelée par l'interface (choix de carte) et par le changement de réseau
+        {
+            var s = new UdpClient(AddressFamily.InterNetwork) { ExclusiveAddressUse = false };
+            try
+            {
+                s.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                s.Client.Bind(new IPEndPoint(IPAddress.Any, Constantes.PortAnnonces));
+            }
+            catch
+            {
+                s.Dispose();
+                throw;
+            }
+            try
+            {
+                // « Automatique » : abonnement sur chaque carte. Avec 0.0.0.0, Windows n'abonne que la carte de sa
+                // route par défaut, et un serveur joignable par une autre carte n'était jamais entendu.
+                OutilsReseau.RejoindreGroupe(s, IPAddress.Parse(Constantes.GroupeControle), Interface);
+            }
+            catch (SocketException ex)
+            {
+                // Réseau pas encore prêt (ouverture de session, DHCP) : le port est bien ouvert, l'abonnement sera
+                // refait au prochain changement de réseau. Ce n'est pas « port occupé ».
+                Journal?.Invoke(L.F("cl.abonnementKo", ex.Message));
+            }
+            var ancienne = _ecoute;
+            _ecoute = s;
+            ancienne?.Dispose();
+            _ = Task.Run(() => BoucleAnnonces(s));
+        }
     }
 
     private async Task BoucleAnnonces(UdpClient s)
@@ -216,7 +277,12 @@ public sealed class ClientReception : Observable, IDisposable
             UdpReceiveResult r;
             try { r = await s.ReceiveAsync(_fermeture.Token); }
             catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { return; }
-            catch (SocketException) { if (s != _ecoute) return; continue; }
+            catch (SocketException)
+            {
+                if (s != _ecoute) return;
+                await Task.Delay(50);   // erreur répétée (réseau coupé) : pas de boucle à vide sur un cœur
+                continue;
+            }
 
             switch (Json.Decoder<Annonce>(r.Buffer, 'A', _cle, out var a))
             {
@@ -230,6 +296,7 @@ public sealed class ClientReception : Observable, IDisposable
                         }
                         break;
                     }
+                    if (!Nouvelle(a, r.RemoteEndPoint.Address)) break;
                     try
                     {
                         TraiterAnnonce(a, r.RemoteEndPoint.Address);
@@ -255,7 +322,51 @@ public sealed class ClientReception : Observable, IDisposable
         }
     }
 
-    private DateTime _derniereAnnonceInvalide;
+    private DateTime _derniereAnnonceInvalide, _dernierRejeu;
+
+    // ----- Ordre des annonces -----
+
+    /// <summary>Dernier numéro d'annonce accepté, par instance de serveur.</summary>
+    private readonly Dictionary<string, long> _sequences = new();
+    private long _sequenceMax;
+    private DateTime _derniereSequence;
+
+    /// <summary>
+    /// Une instance de serveur jamais vue dont les annonces datent de plus de ce délai avant les plus récentes reçues
+    /// est un rejeu (annonce capturée puis renvoyée par un autre poste) tant que le vrai serveur se fait entendre.
+    /// </summary>
+    private static readonly TimeSpan ToleranceRejeu = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Vrai si l'annonce est plus récente que la dernière reçue de ce serveur. Écarte les copies (un serveur émet sur
+    /// chaque carte), les annonces arrivées dans le désordre (elles arrêtaient une réception qui venait de démarrer)
+    /// et les annonces rejouées : la signature seule ne l'empêchait pas.
+    /// </summary>
+    private bool Nouvelle(Annonce a, IPAddress source)
+    {
+        if (a.Sequence <= 0 || a.IdServeur is null) return true;   // serveur d'une version précédente
+        lock (_sequences)
+        {
+            if (_sequences.TryGetValue(a.IdServeur, out long derniere))
+            {
+                if (a.Sequence <= derniere) return false;
+            }
+            else if (_sequenceMax - a.Sequence > ToleranceRejeu.TotalMilliseconds
+                     && DateTime.UtcNow - _derniereSequence < TimeSpan.FromMinutes(1))
+            {
+                if (DateTime.UtcNow - _dernierRejeu > TimeSpan.FromMinutes(1))
+                {
+                    _dernierRejeu = DateTime.UtcNow;
+                    Journal?.Invoke(L.F("cl.annonceRejouee", source));
+                }
+                return false;
+            }
+            _sequences[a.IdServeur] = a.Sequence;
+            _sequenceMax = Math.Max(_sequenceMax, a.Sequence);
+            _derniereSequence = DateTime.UtcNow;
+            return true;
+        }
+    }
 
     /// <summary>
     /// Annonce signée mais incomplète ou incohérente (champ manquant, port hors limites) : ignorée. Avec le code de
@@ -302,11 +413,16 @@ public sealed class ClientReception : Observable, IDisposable
         var maintenant = DateTime.UtcNow;
         bool vivant = _suiviCle != null && (maintenant - _suiviVu).TotalSeconds < 5;
         bool actif = a.Etat != EtatsAnnonce.Inactif;
-        if (vivant && cle != _suiviCle)
+        if (_suiviCle != null && cle != _suiviCle)
         {
-            bool occupe;
-            lock (_enAttente) occupe = _recepteur != null || _enAttente.Count > 0 || _suiviActif;
-            if (occupe || !actif)
+            bool recoit;
+            lock (_enAttente) recoit = _recepteur != null || _enAttente.Count > 0;
+            // Pendant une réception ou une vérification, le serveur suivi garde le poste tant qu'il n'est pas muet
+            // depuis DelaiServeurMuet : une perte de quelques secondes (réseau saturé par le flux) ne suffit plus à
+            // laisser un serveur voisin le prendre et faire abandonner la réception
+            bool garder = recoit ? (maintenant - _suiviVu).TotalSeconds < DelaiServeurMuet
+                                 : vivant && (_suiviActif || !actif);
+            if (garder)
             {
                 if ((maintenant - _autreSignale).TotalSeconds >= 60)
                 {
@@ -343,22 +459,6 @@ public sealed class ClientReception : Observable, IDisposable
         VerifierEnAttente(a);
         var cle = (a.Session, a.Index);
 
-        // Mode pools : ce poste a déjà tout reçu
-        if (a.Exclus?.Contains(NomPoste, StringComparer.OrdinalIgnoreCase) == true)
-        {
-            if (_recepteur == null) Statut = L.T("cl.toutRecu");
-            return;
-        }
-
-        // Mode pools : une annonce destinée à d'autres postes ne nous concerne pas
-        bool concerne = a.Postes is null || a.Postes.Contains(NomPoste, StringComparer.OrdinalIgnoreCase);
-        if (!concerne)
-        {
-            if (_recepteur == null && Actif)
-                Statut = L.F("cl.autrePool", a.Pool);
-            return;
-        }
-
         // Réception en cours mais le serveur est passé à autre chose (arrêt, autre fichier) :
         // si le transfert n'a jamais commencé, on abandonne le récepteur qui attendrait indéfiniment.
         if (_recepteur != null && !_commence && cle != _dernierTraite)
@@ -383,6 +483,24 @@ public sealed class ClientReception : Observable, IDisposable
             return;
         }
         _autreAnnonceDepuis = null;
+
+        // (Filtres des pools après la surveillance du récepteur : un poste resté bloqué en réception doit pouvoir
+        // abandonner même quand les annonces suivantes concernent un autre groupe.)
+        // Mode pools : ce poste a déjà tout reçu
+        if (a.Exclus?.Contains(NomPoste, StringComparer.OrdinalIgnoreCase) == true)
+        {
+            if (_recepteur == null) Statut = L.T("cl.toutRecu");
+            return;
+        }
+
+        // Mode pools : une annonce destinée à d'autres postes ne nous concerne pas
+        bool concerne = a.Postes is null || a.Postes.Contains(NomPoste, StringComparer.OrdinalIgnoreCase);
+        if (!concerne)
+        {
+            if (_recepteur == null && Actif)
+                Statut = L.F("cl.autrePool", a.Pool);
+            return;
+        }
 
         if (_recepteur != null || !Actif || cle == _dernierTraite) { MajStatut(); return; }
 
@@ -425,7 +543,11 @@ public sealed class ClientReception : Observable, IDisposable
         var fichier = new FichierRecu(nom, a.Taille, chemin);
         if (cheminSur == null) Journal?.Invoke(L.F("cl.cheminRefuse", a.Nom, nom));
         _dernierFichier = nom;
-        Ui(() => Historique.Insert(0, fichier));
+        Ui(() =>
+        {
+            Historique.Insert(0, fichier);
+            while (Historique.Count > TailleHistorique) Historique.RemoveAt(Historique.Count - 1);   // poste allumé des semaines
+        });
 
         // Déjà présent ? (même taille et même SHA-256 que l'original, d'après le cache d'empreintes)
         string? attendue = a.SessionEmpreintes == a.Session ? a.Empreintes?.GetValueOrDefault(a.Index) : null;
@@ -452,13 +574,13 @@ public sealed class ClientReception : Observable, IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(chemin)!);
             long existant = File.Exists(chemin) ? new FileInfo(chemin).Length : 0;
             long partielExistant = File.Exists(partiel) ? new FileInfo(partiel).Length : 0;
-            var lecteur = new DriveInfo(Path.GetPathRoot(chemin)!);
-            long libre = lecteur.AvailableFreeSpace + partielExistant;
+            long disponible = EspaceLibre(chemin);
+            long libre = disponible == long.MaxValue ? long.MaxValue : disponible + partielExistant;
             if (libre < a.Taille)
             {
                 if (libre + existant < a.Taille)
                 {
-                    Echec(fichier, L.F("cl.espace", OutilsReseau.Taille(lecteur.AvailableFreeSpace)));
+                    Echec(fichier, L.F("cl.espace", OutilsReseau.Taille(disponible)));
                     return;
                 }
                 // Pas la place pour garder l'ancienne version pendant la réception : elle est supprimée d'abord
@@ -526,6 +648,21 @@ public sealed class ClientReception : Observable, IDisposable
 
         _ = Task.Run(() => Recevoir(a, p, sortie, partiel, fichier));
     }
+
+    /// <summary>Lignes gardées dans l'historique des fichiers reçus.</summary>
+    public const int TailleHistorique = 500;
+
+    /// <summary>Place libre sur le disque du chemin ; long.MaxValue si inconnue (dossier réseau \\serveur\partage).</summary>
+    private static long EspaceLibre(string chemin)
+    {
+        string racine = Path.GetPathRoot(chemin) ?? "";
+        if (racine.StartsWith(@"\\", StringComparison.Ordinal)) return long.MaxValue;   // DriveInfo refuse les chemins UNC
+        try { return new DriveInfo(racine).AvailableFreeSpace; }
+        catch (Exception e) when (e is ArgumentException or IOException) { return long.MaxValue; }
+    }
+
+    /// <summary>Une vérification d'empreinte est en attente (le fichier est reçu mais pas encore mis en place).</summary>
+    public bool VerificationEnCours { get { lock (_enAttente) return _enAttente.Count > 0; } }
 
     /// <summary>Suffixe du fichier en cours de réception, renommé une fois reçu et vérifié.</summary>
     public const string ExtensionPartielle = ".udpcast-part";
@@ -635,7 +772,17 @@ public sealed class ClientReception : Observable, IDisposable
         // ne se terminerait jamais et le poste resterait « en réception » pour la suite de la diffusion.
         if (erreur != null) p.Arreter();
         int code = await p.Fin;
-        lock (_verrouTraitement) _recepteur = null;
+        // État de CETTE réception, lu avant de libérer le récepteur : une annonce peut aussitôt lancer le fichier
+        // suivant, qui remet ces champs à zéro (l'ancienne réception prenait alors le chemin « nouvel essai »)
+        bool commence, abandon;
+        string? raisonAbandon;
+        int essais;
+        string? derniereLigne = p.DerniereLigne;
+        lock (_verrouTraitement)
+        {
+            (commence, abandon, raisonAbandon, essais) = (_commence, _abandon, _raisonAbandon, _essais);
+            _recepteur = null;
+        }
         p.Dispose();
 
         if (erreur == null && code == 0 && ecrits == a.Taille)
@@ -659,27 +806,30 @@ public sealed class ClientReception : Observable, IDisposable
                 Reussite(a.Session, fichier, L.T("cl.nonVerifieDirect") + remarque);
             }
         }
-        else if (!_commence && !_abandon && _essais < 3 && code != 0)
+        else if (!commence && !abandon && essais < 3 && code != 0)
         {
             // udp-receiver s'est arrêté avant tout transfert (port occupé, erreur réseau…) : on réessaie
             // tant que le serveur annonce encore ce fichier, au lieu de laisser le serveur attendre ce poste.
             Supprimer(partiel);
             Ui(() => Historique.Remove(fichier));
-            Journal?.Invoke(L.F("cl.nouvelEssai", code, p.DerniereLigne != null ? $", « {p.DerniereLigne} »" : "", _essais + 1));
+            Journal?.Invoke(L.F("cl.nouvelEssai", code, derniereLigne != null ? ", " + L.F("c.citation", derniereLigne) : "", essais + 1));
+            bool relancer;
             lock (_verrouTraitement)
             {
-                _dernierTraite = ("", -1);   // la prochaine annonce de ce fichier relancera la réception
                 if (Courant == fichier) Courant = null;
+                // Une autre réception a démarré entre-temps : on ne la remplace pas
+                relancer = _recepteur == null;
+                if (relancer) _dernierTraite = ("", -1);   // la prochaine annonce de ce fichier relancera la réception
             }
-            if (_annonceCourante != null) Traiter(_annonceCourante);
+            if (relancer && _annonceCourante != null) Traiter(_annonceCourante);
             return;
         }
         else
         {
             Supprimer(partiel);
-            string raison = _abandon ? _raisonAbandon ?? L.T("cl.annulee")
+            string raison = abandon ? raisonAbandon ?? L.T("cl.annulee")
                           : code == 0 ? L.F("cl.tailleIncorrecte", ecrits, a.Taille)
-                          : L.T("cl.interrompu") + (p.DerniereLigne != null ? $" (udp-receiver : {p.DerniereLigne})" : $" (code {code})");
+                          : L.T("cl.interrompu") + " " + (derniereLigne != null ? L.F("cl.detailRecepteur", derniereLigne) : $"(code {code})");
             Echec(fichier, erreur ?? raison);
         }
         // Une annonce a pu lancer la réception du fichier suivant entre-temps : on ne l'efface pas
@@ -715,9 +865,16 @@ public sealed class ClientReception : Observable, IDisposable
                 }
                 else if ((DateTime.UtcNow - v.Depuis).TotalMinutes > 2)
                 {
-                    // Le serveur a disparu sans publier l'empreinte : le fichier reste, non vérifié
+                    // Le serveur a disparu sans publier l'empreinte : le fichier reste, non vérifié. Il ne remplace pas
+                    // une version existante (vérifiée, elle) : il est gardé à côté
                     traitees.Add(v);
-                    if (Finaliser(v.Partiel, v.Fichier, v.Empreinte) is string remarque) Reussite(v.Session, v.Fichier, L.T("cl.shaAbsent") + remarque);
+                    string ailleurs = "";
+                    if (File.Exists(v.Fichier.Chemin))
+                    {
+                        v.Fichier.Chemin = NomLibre(v.Fichier.Chemin);
+                        ailleurs = L.F("cl.nonVerifieSous", Path.GetFileName(v.Fichier.Chemin));
+                    }
+                    if (Finaliser(v.Partiel, v.Fichier, v.Empreinte) is string remarque) Reussite(v.Session, v.Fichier, L.T("cl.shaAbsent") + ailleurs + remarque);
                 }
             }
             if (_enAttente.RemoveAll(traitees.Contains) > 0) Notifier(nameof(TitreEtat));
@@ -852,10 +1009,17 @@ public sealed class ClientReception : Observable, IDisposable
     }
 
     /// <summary>Abandonne la réception en cours.</summary>
-    public void Annuler()
+    /// <summary>Annule la réception de ce fichier, s'il est toujours celui en cours (null = celle en cours, quelle qu'elle soit).</summary>
+    public void Annuler(FichierRecu? fichier = null)
     {
-        _abandon = true;
-        _recepteur?.Arreter();
+        lock (_verrouTraitement)
+        {
+            // La confirmation a pu rester ouverte pendant que le fichier se terminait et que le suivant démarrait :
+            // « Oui » n'annule pas le suivant
+            if (fichier != null && Courant != fichier) return;
+            _abandon = true;
+            _recepteur?.Arreter();
+        }
     }
 
     private void Ui(Action a)

@@ -5,7 +5,7 @@ Deux applications Windows (C# WPF, thème Fluent Windows 11) construites autour 
 
 | Application | Rôle |
 |---|---|
-| **UdpcastServeur.exe** | Poste enseignant : choisit les fichiers (ISO, VHDX, VMDK, OVA…), suit les clients, lance la diffusion |
+| **UdpcastServeur.exe** | Poste enseignant : choisit les fichiers (ISO, VHDX, VMDK, OVA…), suit les postes, lance la diffusion |
 | **UdpcastClient.exe** | Chaque poste élève : reçoit automatiquement les fichiers annoncés dans son dossier de réception |
 
 Un fichier de 50 Go met le même temps pour 2 postes que pour 30 : il n'est envoyé qu'une fois sur le réseau.
@@ -13,10 +13,10 @@ Un fichier de 50 Go met le même temps pour 2 postes que pour 30 : il n'est envo
 ## Fonctionnalités
 
 - Glisser-déposer de fichiers ou de **dossiers entiers** (bouton « Dossier ») : l'arborescence est recréée à l'identique sur les postes, par exemple pour une VM exportée de Hyper-V. Les chemins reçus sont nettoyés et ne peuvent pas sortir du dossier de réception. Tous types de fichiers, tailles > 4 Go.
-- Les clients se signalent tout seuls au serveur : liste des postes en ligne, état et progression de chacun.
+- Les postes se signalent tout seuls au serveur : liste des postes en ligne, état et progression de chacun.
 - Démarrage de l'envoi : quand tous les postes en ligne sont prêts, dès N postes prêts, après un délai, ou à la main (« Démarrer maintenant », qui vaut aussi pour les fichiers suivants de la diffusion).
 - **Mode groupes** (« pools ») : salle d'attente. Dès que X postes sont prêts, l'envoi démarre pour ce groupe ; le serveur attend ensuite les X suivants, etc. Un groupe incomplet peut partir après un délai. Les postes en échec retournent en salle d'attente ; après 2 groupes ratés (disque plein, fichier manquant…), un poste est écarté de la diffusion. « Arrêter » en salle d'attente termine normalement la diffusion ; arrêté pendant un envoi, le rapport indique ce que chaque poste du groupe interrompu a reçu.
-- **Code de salle** : annonces et états signés (HMAC-SHA256). Un serveur ou un client qui n'a pas le même code est ignoré.
+- **Code de salle** : annonces et états signés (HMAC-SHA256). Un serveur ou un client qui n'a pas le même code est ignoré. Les annonces sont numérotées : une annonce rejouée ou arrivée en retard est écartée.
 - **Vérification SHA-256** : l'empreinte est calculée pendant l'envoi et pendant la réception (pas de relecture des 15 Go) ; un fichier différent de l'original est supprimé. Si l'ancienne version est ouverte sur le poste (VM lancée, document affiché), le fichier reçu et vérifié est gardé à côté, sous « nom (2).ext ».
 - **Compression gzip sur plusieurs cœurs** (façon pigz : morceaux de 4 Mo compressés en parallèle), profils Aucune / Rapide (gzip 1) / Équilibré (gzip 6) / Maximal (gzip 9), nombre de cœurs réglable. Le client décompresse sans réglage.
 - **Débit maximum** appliqué par l'application elle-même (en plus de la limite d'udpcast).
@@ -36,7 +36,7 @@ Un fichier de 50 Go met le même temps pour 2 postes que pour 30 : il n'est envo
 - **Une seule instance** de chaque application par poste : un second lancement ramène la fenêtre déjà ouverte.
 - **Clavier** : sur le serveur, Ctrl+O ajoute des fichiers, Ctrl+Maj+O un dossier, Suppr retire le fichier sélectionné, F5 lance la diffusion ; sur le client, Entrée affiche le fichier reçu sélectionné dans l'Explorateur.
 - **Français / English** : sélecteur de langue en haut à droite des deux applications (interface, messages, rapport). Tous les textes sont dans `src/Udpcast.Core/Langue.cs`, en français et en anglais côte à côte.
-- Fichiers transmis marqués d'une coche verte, ligne grisée ; liste des clients compacte avec pastille de couleur.
+- Fichiers transmis marqués d'une coche verte, ligne grisée ; liste des postes compacte avec pastille de couleur et état écrit en clair.
 - Choix de la carte réseau (utile avec VirtualBox/VPN/Hyper-V), règle de pare-feu en un clic, vérification de l'espace disque.
 - Réglages mémorisés (`%APPDATA%\UdpcastGui`).
 
@@ -60,10 +60,11 @@ git push origin v1.6.0
 
 ## Utilisation en salle
 
-1. Sur chaque poste élève : lancer `UdpcastClient.exe` (la première fois, cliquer sur **Pare-feu** ou accepter la fenêtre du pare-feu Windows).
-2. Sur le poste enseignant : lancer `UdpcastServeur.exe`, ajouter les fichiers, vérifier que les postes apparaissent dans « Clients », cliquer sur **Diffuser**.
+1. Choisir un **code de salle** (par exemple le nom de la salle) et le saisir à l'identique sur le serveur et sur chaque poste : les postes n'entendent que le serveur qui a le même code.
+2. Sur chaque poste élève : lancer `UdpcastClient.exe` (la première fois, cliquer sur **Autoriser dans le pare-feu** ou accepter la fenêtre du pare-feu Windows).
+3. Sur le poste enseignant : lancer `UdpcastServeur.exe`, ajouter les fichiers, vérifier que les postes apparaissent dans la carte « Postes », cliquer sur **Diffuser**.
 
-Ports utilisés (UDP) : 9000-9001 (udpcast), 9010 (annonces multicast 239.255.42.42), 9011 (états des clients).
+Ports utilisés (UDP) : 9000-9001 (udpcast), 9010 (annonces multicast 239.255.42.42), 9011 (états des postes).
 
 ## Organisation du code
 

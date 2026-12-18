@@ -44,6 +44,45 @@ if (args.Contains("annonce"))
     Console.WriteLine(ok ? "ANNONCE OK" : "ANNONCE KO");
     return ok ? 0 : 1;
 }
+if (args.Contains("rejeu"))
+{
+    // Annonces signées envoyées à un client : copie (même numéro), annonce plus ancienne de la même instance,
+    // annonce d'une autre instance datant de 20 min (rejeu) : une seule doit être traitée, et le rejeu signalé
+    var lo0 = OutilsReseau.Interfaces(avecBoucleLocale: true).First(i => System.Net.IPAddress.IsLoopback(i.Ip));
+    string dossier = Path.Combine(Path.GetTempPath(), "banc-rejeu");
+    using var client = new ClientReception { Interface = lo0, NomPoste = "poste1", Dossier = dossier, CodeSalle = "salle" };
+    var journal = new List<string>();
+    client.Journal += m => { lock (journal) journal.Add(m); Console.WriteLine($"[client] {m}"); };
+    client.Ouvrir();
+    var cle = Json.DeriverCle("salle");
+    using var envoi = new System.Net.Sockets.UdpClient();
+    envoi.Client.SetSocketOption(System.Net.Sockets.SocketOptionLevel.IP, System.Net.Sockets.SocketOptionName.MulticastInterface, System.Net.IPAddress.Loopback.GetAddressBytes());
+    var groupe = new System.Net.IPEndPoint(System.Net.IPAddress.Parse(Constantes.GroupeControle), Constantes.PortAnnonces);
+    long maintenant = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    void Envoyer(string id, long seq, string message)
+    {
+        var a = new Annonce("", -1, 0, "", 0, 9000, EtatsAnnonce.SalleAttente, "SERVEUR", Pool: 1,
+                            Message: message + "|" + message, IdServeur: id, Sequence: seq);
+        var paquet = Json.Encoder('A', a, cle);
+        envoi.Send(paquet, paquet.Length, groupe);
+        Thread.Sleep(300);
+    }
+    await Task.Delay(1000);
+    Envoyer("A", maintenant, "premiere");
+    Envoyer("A", maintenant, "copie");                 // même numéro : ignorée
+    Envoyer("A", maintenant - 5, "ancienne");          // plus ancienne : ignorée
+    Envoyer("B", maintenant - 20 * 60_000, "rejeu");   // autre instance, 20 min plus tôt : rejeu
+    string intermediaire = client.Statut;               // doit être resté « premiere »
+    Envoyer("A", maintenant + 1000, "suivante");       // plus récente : traitée
+    await Task.Delay(500);
+    string statut = client.Statut;
+    bool rejeuSignale;
+    lock (journal) rejeuSignale = journal.Any(l => l.Contains("rejeu") || l.Contains("replay"));
+    bool ok = intermediaire.Contains("premiere") && statut.Contains("suivante") && rejeuSignale;
+    Console.WriteLine($"Statut après copie, ancienne et rejeu : « {intermediaire} » ; final : « {statut} » ; rejeu signalé : {rejeuSignale}");
+    Console.WriteLine(ok ? "REJEU OK" : "REJEU KO");
+    return ok ? 0 : 1;
+}
 if (args.Contains("fuite"))
 {
     // L'écriture échoue en cours de route (tube cassé) : Copier doit rendre la main, et la lecture et les

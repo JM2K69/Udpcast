@@ -24,6 +24,12 @@ public abstract class Observable : INotifyPropertyChanged
     }
 
     protected void Notifier(string? nom) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nom));
+
+    /// <summary>
+    /// Changement de langue : les textes calculés sont réaffichés. Appelé par le propriétaire de la liste (et non
+    /// abonné à l'événement statique L.Changee, qui gardait en mémoire chaque fichier et chaque poste retirés).
+    /// </summary>
+    public void RafraichirTextes() => Notifier(null);
 }
 
 /// <summary>Une carte réseau et son adresse IPv4.</summary>

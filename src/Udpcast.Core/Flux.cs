@@ -115,7 +115,7 @@ internal sealed class TubeEmission : IDisposable
             if (premier != connexion)
             {
                 annule.Cancel();
-                throw new IOException("udp-sender n'a pas ouvert le tube de données");
+                throw new IOException(L.T("sv.tubeNonOuvert"));
             }
             await connexion;
             return _tubeWindows;
@@ -127,7 +127,7 @@ internal sealed class TubeEmission : IDisposable
         {
             // débloque l'ouverture en attente, puis abandonne
             try { using var l = new FileStream(_fifo!, FileMode.Open, FileAccess.Read); } catch (IOException) { }
-            throw new IOException("udp-sender n'a pas ouvert le tube de données");
+            throw new IOException(L.T("sv.tubeNonOuvert"));
         }
         return await ouverture;
     }

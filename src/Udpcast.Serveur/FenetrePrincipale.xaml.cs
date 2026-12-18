@@ -78,6 +78,7 @@ public partial class FenetrePrincipale : Window
                 Journaliser(L.F("s.fichierIntrouvable", el.Chemin));
             }
         }
+        _serveur.Introuvables = _introuvables.Count;
         _serveur.Journal += Journaliser;
         // La programmation est enregistrée dès qu'elle change (y compris quand elle se déclenche)
         _serveur.PropertyChanged += (_, e) =>
@@ -207,8 +208,10 @@ public partial class FenetrePrincipale : Window
             e.Handled = true;
             Diffuser(this, new RoutedEventArgs());
         }
+        // Ctrl+O et Ctrl+Maj+O exactement : AltGr (Ctrl+Alt) sert à taper des caractères sur certains claviers
         else if (e.Key == System.Windows.Input.Key.O && _serveur.Inactif &&
-                 mod.HasFlag(System.Windows.Input.ModifierKeys.Control))
+                 (mod == System.Windows.Input.ModifierKeys.Control
+                  || mod == (System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift)))
         {
             e.Handled = true;
             if (mod.HasFlag(System.Windows.Input.ModifierKeys.Shift)) ChoisirDossier(this, new RoutedEventArgs());
@@ -221,7 +224,7 @@ public partial class FenetrePrincipale : Window
         Dispatcher.InvokeAsync(() =>
         {
             string ligne = $"{DateTime.Now:HH:mm:ss}  {message}";
-            lock (_journalComplet) _journalComplet.Add(ligne);
+            if (_automatique) lock (_journalComplet) _journalComplet.Add(ligne);   // écrit sur disque à la fin ; inutile sinon
             _journal.Add(ligne);
             while (_journal.Count > 1000) _journal.RemoveAt(0);
             ListeJournal.ScrollIntoView(_journal[^1]);
@@ -244,7 +247,7 @@ public partial class FenetrePrincipale : Window
 
     private void ChoisirDossier(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = L.T("s.ajouterDossierInfo"), Multiselect = true };
+        var dlg = new OpenFolderDialog { Title = L.T("s.titreDossier"), Multiselect = true };
         if (dlg.ShowDialog(this) == true)
             foreach (var d in dlg.FolderNames) AjouterDossier(d);
     }
@@ -282,6 +285,7 @@ public partial class FenetrePrincipale : Window
         if (MessageBox.Show(question, Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         _serveur.Fichiers.Clear();
         _introuvables.Clear();
+        _serveur.Introuvables = 0;
     }
 
     private void SurvolDepot(object sender, DragEventArgs e)

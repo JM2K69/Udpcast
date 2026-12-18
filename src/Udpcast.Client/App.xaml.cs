@@ -23,6 +23,9 @@ public partial class App : Application
         // même nom de poste. Le second lancement ramène la fenêtre déjà ouverte au premier plan.
         if (!Udpcast.Wpf.InstanceUnique.Prendre("Client"))
         {
+            if (!Udpcast.Wpf.InstanceUnique.AutreRamenee)
+                MessageBox.Show(Udpcast.Core.L.F("c.dejaOuvertAilleurs", "Udpcast Client"), "Udpcast Client",
+                                MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;
         }

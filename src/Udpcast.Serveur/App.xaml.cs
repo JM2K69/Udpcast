@@ -27,6 +27,9 @@ public partial class App : Application
         if (!Udpcast.Wpf.InstanceUnique.Prendre("Serveur", ramenerAutre: !automatique))
         {
             if (automatique) JournalRefus();
+            else if (!Udpcast.Wpf.InstanceUnique.AutreRamenee)
+                MessageBox.Show(Udpcast.Core.L.F("c.dejaOuvertAilleurs", "Udpcast Serveur"), "Udpcast Serveur",
+                                MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown(automatique ? 2 : 0);   // 2 = serveur impossible à démarrer (voir README)
             return;
         }

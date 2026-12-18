@@ -28,6 +28,22 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     private CancellationTokenSource? _diffusion;
 
     public ObservableCollection<FichierDiffusion> Fichiers { get; } = new();
+
+    private int _introuvables;
+    /// <summary>Fichiers enregistrés mais introuvables au démarrage (tenus par la fenêtre) : signalés, et retirables.</summary>
+    public int Introuvables
+    {
+        get => _introuvables;
+        set { if (Changer(ref _introuvables, value)) { Notifier(nameof(PeutVider)); Notifier(nameof(IntrouvablesTexte)); } }
+    }
+    public string IntrouvablesTexte => L.F("s.introuvablesListe", Introuvables);
+    /// <summary>« Tout retirer » : aussi quand il ne reste que des fichiers introuvables.</summary>
+    public bool PeutVider => Fichiers.Count + Introuvables > 0;
+
+    public ServeurDiffusion()
+    {
+        Fichiers.CollectionChanged += (_, _) => Notifier(nameof(PeutVider));
+    }
     public ObservableCollection<ClientConnu> Clients { get; } = new();
 
     /// <summary>Messages pour le journal de l'interface.</summary>
@@ -195,6 +211,12 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         if (DateTime.Now >= p)
         {
             Programmation = null;
+            // Heure passée pendant une diffusion manuelle : celle-ci a déjà envoyé la liste, on ne recommence pas
+            if (DateTime.Now - p > TimeSpan.FromMinutes(2))
+            {
+                Journal?.Invoke(L.F("sv.progDepassee", p));
+                return;
+            }
             Journal?.Invoke(L.T("sv.heureAtteinte"));
             Ui(() => _ = DiffuserAsync());
         }
@@ -267,7 +289,10 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         {
             f.Etat = L.Retraduire(f.Etat);
             f.Detail = L.Retraduire(f.Detail);
+            f.RafraichirTextes();
         }
+        foreach (var c in Instantane()) c.RafraichirTextes();
+        Notifier(nameof(IntrouvablesTexte));
     }
 
     /// <summary>Démarre la balise (annonce toutes les secondes) et l'écoute des états clients.</summary>
@@ -367,9 +392,12 @@ public sealed class ServeurDiffusion : Observable, IDisposable
 
     private void Annoncer(Annonce a)
     {
-        _annonce = a;
+        lock (_verrouEnvoi) _annonce = a;
         EnvoyerAnnonce();
     }
+
+    /// <summary>Dernier numéro d'annonce : croissant, et proche de l'heure (ms) pour qu'une instance relancée reparte plus haut.</summary>
+    private long _sequence;
 
     // Empreintes SHA-256 de la session en cours, publiées dans chaque annonce pour la vérification côté clients
     private readonly object _verrouEmpreintes = new();
@@ -416,51 +444,56 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     {
         try
         {
-            Annonce a;
             Dictionary<int, string> toutes;
             string? session;
             lock (_verrouEmpreintes) { toutes = new(_empreintes); session = _sessionEmpreintes; }
-            a = _annonce with { SessionEmpreintes = session, IdServeur = _idServeur,
-                                Vus = Instantane().Where(c => c.EnLigne).Select(c => c.Poste).ToArray() };
-
-            // Fenêtre d'empreintes réduite de moitié tant que le paquet est trop gros
-            byte[] paquet;
-            int fenetre = FenetreEmpreintes;
-            while (true)
-            {
-                paquet = Json.Encoder('A', a with { Empreintes = ChoisirEmpreintes(toutes, a.Index, fenetre) }, _cle);
-                if (paquet.Length <= TailleAnnonceConfortable || fenetre <= 1) break;
-                fenetre /= 2;
-            }
-            if (paquet.Length > TailleAnnonceConfortable && !_annonceTropGrandeSignalee)
-            {
-                _annonceTropGrandeSignalee = true;
-                Journal?.Invoke(L.F("sv.annonceGrande", paquet.Length));
-            }
-            var groupe = new IPEndPoint(IPAddress.Parse(Constantes.GroupeControle), Constantes.PortAnnonces);
+            var vus = Instantane().Where(c => c.EnLigne).Select(c => c.Poste).ToArray();
+            // Lecture de l'annonce, numérotation et envoi sous le même verrou : la balise ne peut plus envoyer une
+            // annonce périmée après une plus récente (un poste qui la recevait abandonnait sa réception)
             lock (_verrouEnvoi)
             {
-                if (_envoi is not UdpClient envoi) return;
-                if (!Interface.EstAuto) { envoi.Send(paquet, paquet.Length, groupe); return; }
-                // « Automatique » : l'annonce part sur chaque carte, sinon seuls les postes du côté de la route
-                // par défaut de Windows l'entendraient
-                var cartes = _cartesAnnonces ??= OutilsReseau.AdressesMulticast();
-                int envoyes = 0;
-                foreach (var ip in cartes)
+                _sequence = Math.Max(_sequence + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                var a = _annonce with { SessionEmpreintes = session, IdServeur = _idServeur, Vus = vus, Sequence = _sequence };
+
+                // Fenêtre d'empreintes réduite de moitié tant que le paquet est trop gros
+                byte[] paquet;
+                int fenetre = FenetreEmpreintes;
+                while (true)
                 {
-                    try
-                    {
-                        envoi.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, ip.GetAddressBytes());
-                        envoi.Send(paquet, paquet.Length, groupe);
-                        envoyes++;
-                    }
-                    catch (SocketException) { }   // carte qui vient de disparaître, réseau injoignable…
+                    paquet = Json.Encoder('A', a with { Empreintes = ChoisirEmpreintes(toutes, a.Index, fenetre) }, _cle);
+                    if (paquet.Length <= TailleAnnonceConfortable || fenetre <= 1) break;
+                    fenetre /= 2;
                 }
-                if (envoyes == 0)
+                if (paquet.Length > TailleAnnonceConfortable && !_annonceTropGrandeSignalee)
                 {
-                    // Aucune carte utilisable : on laisse Windows choisir
-                    envoi.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, IPAddress.Any.GetAddressBytes());
-                    envoi.Send(paquet, paquet.Length, groupe);
+                    _annonceTropGrandeSignalee = true;
+                    Journal?.Invoke(L.F("sv.annonceGrande", paquet.Length));
+                }
+                var groupe = new IPEndPoint(IPAddress.Parse(Constantes.GroupeControle), Constantes.PortAnnonces);
+                lock (_verrouEnvoi)
+                {
+                    if (_envoi is not UdpClient envoi) return;
+                    if (!Interface.EstAuto) { envoi.Send(paquet, paquet.Length, groupe); return; }
+                    // « Automatique » : l'annonce part sur chaque carte, sinon seuls les postes du côté de la route
+                    // par défaut de Windows l'entendraient
+                    var cartes = _cartesAnnonces ??= OutilsReseau.AdressesMulticast();
+                    int envoyes = 0;
+                    foreach (var ip in cartes)
+                    {
+                        try
+                        {
+                            envoi.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, ip.GetAddressBytes());
+                            envoi.Send(paquet, paquet.Length, groupe);
+                            envoyes++;
+                        }
+                        catch (SocketException) { }   // carte qui vient de disparaître, réseau injoignable…
+                    }
+                    if (envoyes == 0)
+                    {
+                        // Aucune carte utilisable : on laisse Windows choisir
+                        envoi.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, IPAddress.Any.GetAddressBytes());
+                        envoi.Send(paquet, paquet.Length, groupe);
+                    }
                 }
             }
         }
@@ -588,20 +621,28 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     private async Task CalculerEmpreinte(FichierDiffusion f)
     {
         if (_cacheEmpreintes.Lire(f.Chemin) != null) { Ui(() => f.Detail = L.T("sv.shaConnu")); return; }
-        await _calculsEmpreintes.WaitAsync(_fermeture.Token);
+        bool relancer = false;
+        try { await _calculsEmpreintes.WaitAsync(_fermeture.Token); }
+        catch (OperationCanceledException) { return; }
         try
         {
-            if (!Fichiers.Contains(f)) return;
+            // Pas pendant une diffusion : relire d'autres gros fichiers sur le même disque ferait chuter le débit
+            // (et l'envoi calcule de toute façon l'empreinte du fichier envoyé)
+            while (EnCours) await Task.Delay(1000, _fermeture.Token);
+            if (!Fichiers.Contains(f) || _cacheEmpreintes.Lire(f.Chemin) != null) return;
+            using var annulation = CancellationTokenSource.CreateLinkedTokenSource(_fermeture.Token);
+            _calculAnnulation = annulation;
             int dernier = -1;
             var e = await _cacheEmpreintes.Calculer(f.Chemin, x =>
             {
                 int pct = (int)(x * 100);
                 if (pct != dernier && !EnCours) { dernier = pct; Ui(() => f.Detail = L.F("sv.shaCalcul", pct)); }
-            }, _fermeture.Token);
+            }, annulation.Token);
             Ui(() => { if (!EnCours) f.Detail = e != null ? L.T("sv.shaConnu") : ""; });
         }
-        catch (OperationCanceledException) { }
-        finally { _calculsEmpreintes.Release(); }
+        catch (OperationCanceledException) { relancer = !_fermeture.IsCancellationRequested; }   // diffusion lancée : reprise après
+        finally { _calculAnnulation = null; _calculsEmpreintes.Release(); }
+        if (relancer) _ = CalculerEmpreinte(f);
     }
 
     /// <summary>
@@ -636,9 +677,10 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             return;
         }
         EnCours = true;
+        _calculAnnulation?.Cancel();   // calcul d'empreinte en tâche de fond : repris après la diffusion
         bool toutReussi = true;
         bool erreur = false;
-        _minForce = null;
+        _postesForces = null;
         _aucunRecepteur = false;
         // Mode pools : membres du pool en cours d'envoi (null en salle d'attente). Un arrêt en salle d'attente est la
         // fin normale d'une diffusion par pools ; un arrêt pendant un envoi, une vraie interruption.
@@ -679,7 +721,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                     var membres = await SalleAttente(numero, jeton);
                     if (membres == null) break;   // fin automatique : salle d'attente vide (lancement programmé)
                     PoolCourant = numero;
-                    _minForce = null;   // un départ forcé ne vaut que pour son pool
+                    _postesForces = null;   // un départ forcé ne vaut que pour son pool
                     _aucunRecepteur = false;
                     foreach (var m in membres) { m.Pool = numero; postesPools.Add(m.Poste); }
                     var noms = membres.Select(m => m.Poste).ToArray();
@@ -767,6 +809,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
+                DernierRapport = null;   // le bouton n'ouvre pas l'ancien rapport comme s'il était celui-ci
                 Journal?.Invoke(L.F("sv.rapportKo", e.Message));
             }
             EnCours = false;
@@ -877,6 +920,9 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                     _empreintes[i] = e;
         }
 
+        int suivant = 0;   // premier fichier pas encore inscrit au rapport
+        try
+        {
         for (int i = 0; i < liste.Count && !jeton.IsCancellationRequested; i++)
         {
             var f = liste[i];
@@ -892,11 +938,25 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                                            jeton);
             dejaEnvoye += f.Taille;
             _rapport?.AjouterEnvoi(pool, f);
+            suivant = i + 1;
             Ui(() => PourcentageGlobal = total > 0 ? 100.0 * dejaEnvoye / total : 100);
             if (_aucunRecepteur) break;   // inutile d'attendre encore les mêmes postes pour chaque fichier
             if (!ok && !jeton.IsCancellationRequested)
                 Journal?.Invoke(L.F("sv.echecSuivant", f.Nom));
             if (i < liste.Count - 1) await Task.Delay(1500, jeton);   // laisse les clients se préparer
+        }
+        }
+        catch (OperationCanceledException)
+        {
+            // Arrêt pendant l'attente des postes : la ligne ne reste pas « En attente… », et les fichiers non envoyés
+            // figurent au rapport (« arrêtée »)
+            for (int k = suivant; k < liste.Count; k++)
+            {
+                var g = liste[k];
+                if (k == suivant) Ui(() => { if (!g.Termine) g.Etat = L.T("sv.arrete"); });
+                _rapport?.AjouterEnvoi(pool, g);
+            }
+            throw;
         }
     }
 
@@ -910,7 +970,12 @@ public sealed class ServeurDiffusion : Observable, IDisposable
 
         // 1. Annonce : les clients lancent udp-receiver. Le fichier a pu changer depuis le début de la diffusion
         //    (mode pools : des heures plus tard) : l'annonce porte sa taille actuelle.
-        if (ActualiserFichier(f)) annonce = annonce with { Taille = f.Taille };
+        if (ActualiserFichier(f))
+        {
+            annonce = annonce with { Taille = f.Taille };
+            // Empreinte publiée au début de la liste : périmée, elle ferait garder l'ancienne version aux postes
+            lock (_verrouEmpreintes) if (_sessionEmpreintes == annonce.Session) _empreintes.Remove(annonce.Index);
+        }
         Ui(() => f.Etat = L.T("sv.attenteRecepteurs"));
         string prefixe = annonce.Pool > 0 ? L.F("sv.prefixePool", annonce.Pool) : "";
         Statut = L.F("sv.statutAttente", prefixe, annonce.Index + 1, annonce.Nombre, f.Nom);
@@ -959,8 +1024,13 @@ public sealed class ServeurDiffusion : Observable, IDisposable
                 : MinRecepteurs;
         // « Démarrer maintenant » vaut pour la suite de la diffusion : les fichiers suivants partent dès que les
         // postes du départ forcé sont de nouveau là, au lieu d'attendre encore ceux qui manquaient
-        if (_minForce is int force) min = Math.Min(min, force);
-        _connectes = 0;
+        if (_postesForces is HashSet<string> forces)
+        {
+            // Postes du départ forcé encore en ligne et qui n'ont pas ce fichier
+            int force = Math.Max(1, cibles.Count(c => c.EnLigne && forces.Contains(c.Ip)
+                                                       && !(c.Session == annonce.Session && c.Presents?.Contains(annonce.Index) == true)));
+            min = Math.Min(min, force);
+        }
         if (min > 0) args.AddRange(new[] { "--min-receivers", min.ToString() });
         if (AttenteMax > 0) args.AddRange(new[] { "--max-wait", AttenteMax.ToString() });
 
@@ -979,6 +1049,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             });
         }
         var participants = new Dictionary<int, string>();   // n° udpcast -> IP du récepteur
+        _participants = participants;
         p.Renvois += pct => Ui(() => f.Renvois = pct);
         p.Ligne += ligne =>
         {
@@ -995,18 +1066,19 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         };
         if (tube == null) p.Progression += Avancer;   // mode direct : progression lue dans udpcast
 
+        EnAttenteDeDepart = true;   // avant le lancement : « Starting transfer » peut être lu tout de suite
         try
         {
             p.Demarrer(ExecutablesUdpcast.Chemin("udp-sender"), args);
         }
         catch (Exception e)
         {
+            EnAttenteDeDepart = false;
             Journal?.Invoke(L.F("sv.lancementKo", e.Message));
             Ui(() => f.Etat = L.T("sv.erreurLancement"));
             return false;
         }
         Journal?.Invoke("> " + p.LigneDeCommande);
-        EnAttenteDeDepart = true;
         bool sansRecepteur = false;
         using var garde = DelaiSansRecepteur is TimeSpan delai
             ? new Timer(_ =>
@@ -1045,7 +1117,8 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         EnAttenteDeDepart = false;
         f.Fin = DateTime.Now;
 
-        bool ok = code == 0 && erreurPompe == null && !jeton.IsCancellationRequested;
+        // « Starting transfer » vu : sans lui, udp-sender est sorti (code 0) faute de récepteur, rien n'est parti
+        bool ok = code == 0 && erreurPompe == null && !jeton.IsCancellationRequested && f.Debut != null;
         if (ok && empreinte != null)
         {
             f.Empreinte = empreinte;
@@ -1090,7 +1163,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
     private void SuivreRecepteurs(string ligne, Dictionary<int, string> participants, DateTime? debutTransfert)
     {
         var m = ReConnexion.Match(ligne);
-        if (m.Success) { lock (participants) { participants[int.Parse(m.Groups[2].Value)] = m.Groups[1].Value; _connectes = participants.Count; } return; }
+        if (m.Success) { lock (participants) participants[int.Parse(m.Groups[2].Value)] = m.Groups[1].Value; return; }
 
         IEnumerable<int> numeros;
         bool abandon = false;
@@ -1107,7 +1180,8 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             string? ip;
             lock (participants) participants.TryGetValue(n, out ip);
             if (ip == null) continue;
-            var c = Instantane().FirstOrDefault(x => x.Ip == ip);
+            // Même IP qu'une ancienne entrée (bail DHCP, poste renommé) : le poste en ligne, contacté le plus récemment
+            var c = Instantane().Where(x => x.Ip == ip).OrderByDescending(x => x.EnLigne).ThenByDescending(x => x.DernierContact).FirstOrDefault();
             if (c == null) continue;
             if (abandon) Journal?.Invoke(L.F("sv.retire", c.Poste, ip));
             else if (c.Retards == ClientConnu.SeuilLent - 1) Journal?.Invoke(L.F("sv.ralentit", c.Poste, ip));
@@ -1131,6 +1205,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             avancer(octets);
         }
         var flux = await tube.AttendreConnexion(p.Fin, jeton);
+        var dateAvant = File.GetLastWriteTimeUtc(f.Chemin);
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         double debit = DebitMbits > 0 ? DebitMbits * 1_000_000 / 8.0 : 0;
         var limite = new FluxLimite(flux, debit);
@@ -1160,6 +1235,10 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         // au lieu d'être déclaré réussi.
         if (lusTotal != tailleAnnoncee)
             throw new IOException(L.F("sv.tailleLue", lusTotal, tailleAnnoncee));
+        // Modifié sur place sans changer de taille (VHDX de taille fixe) : l'empreinte d'un contenu mélangé ne doit
+        // ni être publiée ni entrer dans le cache
+        if (File.GetLastWriteTimeUtc(f.Chemin) != dateAvant)
+            throw new IOException(L.F("sv.modifiePendant", f.Nom));
         await limite.FlushAsync(jeton);
         if (flux is NamedPipeServerStream np && OperatingSystem.IsWindows())
             np.WaitForPipeDrain();                        // udp-sender a tout lu avant la fermeture
@@ -1176,19 +1255,24 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         return true;
     }
 
-    /// <summary>Postes connectés à l'udp-sender en cours (pour mémoriser un départ forcé).</summary>
-    private volatile int _connectes;
+    /// <summary>Récepteurs connectés à l'udp-sender en cours (n° udpcast → IP), pour mémoriser un départ forcé.</summary>
+    private volatile Dictionary<int, string>? _participants;
 
     /// <summary>
-    /// Après « Démarrer maintenant » : nombre de récepteurs qui suffit pour lancer les fichiers suivants de la même
-    /// diffusion (ou du même pool). Null tant que personne n'a forcé le départ.
+    /// Après « Démarrer maintenant » : IP des postes connectés à ce moment. Les fichiers suivants de la même diffusion
+    /// (ou du même pool) partent dès que ceux d'entre eux encore en ligne, et qui n'ont pas le fichier, sont là.
+    /// Null tant que personne n'a forcé le départ.
     /// </summary>
-    private int? _minForce;
+    private HashSet<string>? _postesForces;
+    private CancellationTokenSource? _calculAnnulation;
 
     /// <summary>Lance l'envoi sans attendre d'autres récepteurs, pour ce fichier et les suivants de la diffusion.</summary>
     public void DemarrerMaintenant()
     {
-        _minForce = Math.Max(1, _connectes);
+        // Les IP (et non le nombre de connexions : un poste reconnecté reçoit un nouveau numéro et comptait deux fois)
+        if (_participants is Dictionary<int, string> p)
+            lock (p) _postesForces = p.Values.ToHashSet();
+        else _postesForces = new();
         _processus?.ForcerDepart();
         Journal?.Invoke(L.T("sv.departForce"));
     }

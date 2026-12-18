@@ -73,7 +73,10 @@ public sealed class CacheEmpreintes
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_fichier)!);
-                File.WriteAllText(_fichier, JsonSerializer.Serialize(_empreintes));
+                // Écrit à côté puis remplace : une coupure pendant l'écriture ne perd plus tout le cache
+                string temporaire = _fichier + ".tmp";
+                File.WriteAllText(temporaire, JsonSerializer.Serialize(_empreintes));
+                File.Move(temporaire, _fichier, overwrite: true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }

@@ -75,7 +75,8 @@ public sealed record Annonce(
     string[]? Vus = null,               // postes dont le serveur reçoit les états : un client absent de la liste n'est pas entendu
     string? RendezVous = null,          // adresse multicast de rendez-vous d'udpcast (null = broadcast)
     string? IdServeur = null,          // identifiant de l'instance du serveur (un serveur émet sur plusieurs cartes, donc plusieurs IP)
-    bool ForcerEnvoi = false);          // « Ne pas renvoyer les fichiers déjà présents » décoché : le poste reçoit même s'il a le fichier
+    bool ForcerEnvoi = false,          // « Ne pas renvoyer les fichiers déjà présents » décoché : le poste reçoit même s'il a le fichier
+    long Sequence = 0);                // numéro croissant (millisecondes du serveur) : annonce rejouée ou arrivée en retard écartée (0 = ancien serveur)
 
 /// <summary>Message envoyé par un client (unicast vers le serveur) environ une fois par seconde.</summary>
 public sealed record EtatClient(
