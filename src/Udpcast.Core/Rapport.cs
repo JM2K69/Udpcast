@@ -87,7 +87,7 @@ public sealed class Rapport
                 Debit(e)?.ToString("0.0", fr), e.Empreinte));
         foreach (var p in postes)
             csv.AppendLine(string.Join(';', L.T("r.csvPoste"), p.Pool, Csv(p.Nom), p.Ip, "", "", "", Resultat(p),
-                Csv(p.Alerte.Length > 0 ? $"{p.DernierEtat} — {p.Alerte}" : p.DernierEtat), "", "", "", "", ""));
+                Csv(p.Alerte.Length > 0 ? $"{L.EtatClient(p.DernierEtat)} — {p.Alerte}" : L.EtatClient(p.DernierEtat)), "", "", "", "", ""));
         File.WriteAllText(baseNom + ".csv", csv.ToString(), new UTF8Encoding(true));
 
         // ----- HTML -----

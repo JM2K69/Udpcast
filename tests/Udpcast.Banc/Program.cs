@@ -44,6 +44,89 @@ if (args.Contains("annonce"))
     Console.WriteLine(ok ? "ANNONCE OK" : "ANNONCE KO");
     return ok ? 0 : 1;
 }
+if (args.Length > 0 && args[0] == "demo")
+{
+    // Salle de démonstration pour les captures de la documentation. Des postes PC-02…PC-12 suivent les annonces
+    // du serveur (fenêtre ouverte sur ce PC, carte « Automatique ») et lui envoient des états signés depuis
+    // 127.0.0.12…, comme de vrais postes, sans recevoir de données : connexion, réception, terminé.
+    // PC-06 est en pause, PC-09 a un disque plein, PC-12 s'éteint. Un vrai client (PC-01) peut s'y ajouter.
+    // demo <code de salle> <secondes> [en]
+    string code = args[1];
+    int secondes = int.Parse(args[2]);
+    string disquePlein = L.Anglais ? "not enough disk space" : "espace disque insuffisant";
+    var cleDemo = Json.DeriverCle(code);
+    var adresseServeur = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, Constantes.PortEtats);
+    var postes = Enumerable.Range(2, 11).Select(i => (Nom: $"PC-{i:00}",
+        Envoi: new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Parse($"127.0.0.{10 + i}"), 0)))).ToList();
+
+    using var ecoute = new System.Net.Sockets.UdpClient(System.Net.Sockets.AddressFamily.InterNetwork) { ExclusiveAddressUse = false };
+    ecoute.Client.SetSocketOption(System.Net.Sockets.SocketOptionLevel.Socket, System.Net.Sockets.SocketOptionName.ReuseAddress, true);
+    ecoute.Client.Bind(new System.Net.IPEndPoint(System.Net.IPAddress.Any, Constantes.PortAnnonces));
+    OutilsReseau.RejoindreGroupe(ecoute, System.Net.IPAddress.Parse(Constantes.GroupeControle), InterfaceReseau.Auto);
+    ecoute.Client.ReceiveTimeout = 300;
+
+    Annonce? derniere = null;
+    string? session = null;            // dernière session suivie
+    int reussis = 0, indexCourant = -1, nombre = 0;
+    DateTime debutFichier = DateTime.UtcNow;
+    var debut = DateTime.UtcNow;
+    var prochainEnvoi = DateTime.UtcNow;
+    for (int tour = 0; (DateTime.UtcNow - debut).TotalSeconds < secondes;)
+    {
+        try
+        {
+            var de = new System.Net.IPEndPoint(System.Net.IPAddress.Any, 0);
+            var donnees = ecoute.Receive(ref de);
+            if (Json.Decoder<Annonce>(donnees, 'A', cleDemo, out var a) == Decodage.Valide && a != null)
+            {
+                if (derniere == null || a.Sequence >= derniere.Sequence) derniere = a;
+            }
+        }
+        catch (System.Net.Sockets.SocketException) { }
+        if (DateTime.UtcNow < prochainEnvoi) continue;
+        prochainEnvoi = DateTime.UtcNow.AddSeconds(1);
+
+        var an = derniere;
+        bool enDiffusion = an != null && an.Session.Length > 0 && an.Etat is EtatsAnnonce.Attente or EtatsAnnonce.Transfert;
+        if (enDiffusion)
+        {
+            if (an!.Session != session) { session = an.Session; reussis = 0; indexCourant = -1; }
+            nombre = an.Nombre;
+            if (an.Index != indexCourant)
+            {
+                if (indexCourant >= 0) reussis = Math.Max(reussis, an.Index);
+                indexCourant = an.Index;
+                debutFichier = DateTime.UtcNow;
+            }
+        }
+        else if (session != null && indexCourant >= 0) { reussis = Math.Max(reussis, nombre); indexCourant = -1; }
+
+        foreach (var (nom, envoi, k) in postes.Select((p, k) => (p.Nom, p.Envoi, k)))
+        {
+            if (nom == "PC-12" && tour > 0) continue;   // éteint : passe « hors ligne »
+            double vitesse = 120e6 * (1 - 0.01 * k);   // octets par seconde, un peu différente pour chaque poste
+            double t = (DateTime.UtcNow - debutFichier).TotalSeconds;
+            EtatClient etat = nom switch
+            {
+                "PC-06" => new(nom, EtatsClient.Desactive, null, 0, 0, null),
+                "PC-09" => new(nom, EtatsClient.Erreur, null, 0, 0, disquePlein),
+                _ when enDiffusion && an!.Etat == EtatsAnnonce.Attente =>
+                    new(nom, EtatsClient.Connexion, an.Nom, 0, an.Taille, null, session, reussis),
+                // Dernier fichier reçu en entier : terminé, avant que le serveur fasse le bilan
+                _ when enDiffusion && an!.Index == an.Nombre - 1 && t * vitesse >= an.Taille =>
+                    new(nom, EtatsClient.Termine, null, 0, 0, null, session, an.Nombre),
+                _ when enDiffusion =>
+                    new(nom, EtatsClient.Reception, an!.Nom, (long)Math.Min(an.Taille * 0.995, t * vitesse), an.Taille, null, session, reussis),
+                _ when session != null => new(nom, EtatsClient.Termine, null, 0, 0, null, session, reussis),
+                _ => new(nom, EtatsClient.Pret, null, 0, 0, null),
+            };
+            var paquet = Json.Encoder('E', etat, cleDemo);
+            try { envoi.Send(paquet, paquet.Length, adresseServeur); } catch (System.Net.Sockets.SocketException) { }
+        }
+        tour++;
+    }
+    return 0;
+}
 if (args.Contains("rejeu"))
 {
     // Annonces signées envoyées à un client : copie (même numéro), annonce plus ancienne de la même instance,

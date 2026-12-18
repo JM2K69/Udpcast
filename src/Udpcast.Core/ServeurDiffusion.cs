@@ -388,7 +388,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         new Thread(() => action()) { Name = nom, IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
 
     private static Annonce AnnonceInactive() =>
-        new("", -1, 0, "", 0, Constantes.PortBaseDefaut, EtatsAnnonce.Inactif, Environment.MachineName);
+        new("", -1, 0, "", 0, Constantes.PortBaseDefaut, EtatsAnnonce.Inactif, OutilsReseau.NomPoste);
 
     private void Annoncer(Annonce a)
     {
@@ -874,7 +874,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
             // Message destiné aux clients : envoyé dans les deux langues, séparé par « | » (le client affiche le sien)
             string message = L.Bilingue("sv.salleMsg", numero, TaillePool, enAttente.Count);
             Statut = L.F("sv.salleStatut", numero, enAttente.Count, TaillePool, servis.Length);
-            Annoncer(new Annonce("", -1, 0, "", 0, PortBase, EtatsAnnonce.SalleAttente, Environment.MachineName,
+            Annoncer(new Annonce("", -1, 0, "", 0, PortBase, EtatsAnnonce.SalleAttente, OutilsReseau.NomPoste,
                                  Pool: numero, Message: message, Exclus: servis));
 
             if (enAttente.Count >= TaillePool)
@@ -927,7 +927,7 @@ public sealed class ServeurDiffusion : Observable, IDisposable
         {
             var f = liste[i];
             var annonce = new Annonce(session, i, liste.Count, f.Nom, f.Taille, PortBase, EtatsAnnonce.Attente,
-                                      Environment.MachineName, postes, pool,
+                                      OutilsReseau.NomPoste, postes, pool,
                                       Compression: ModeDirect || !Compression ? null : "gzip",
                                       Verification: !ModeDirect,
                                       RendezVous: RendezVousMulticast ? Constantes.GroupeRendezVous : null,

@@ -10,6 +10,9 @@ Deux applications Windows (C# WPF, thème Fluent Windows 11) construites autour 
 
 Un fichier de 50 Go met le même temps pour 2 postes que pour 30 : il n'est envoyé qu'une fois sur le réseau.
 
+📖 **Documentation** (captures, guide, exemple de rapport) : [français](https://jm2k69.github.io/Udpcast/fr/) ·
+[English](https://jm2k69.github.io/Udpcast/en/)
+
 ## Fonctionnalités
 
 - Glisser-déposer de fichiers ou de **dossiers entiers** (bouton « Dossier ») : l'arborescence est recréée à l'identique sur les postes, par exemple pour une VM exportée de Hyper-V. Les chemins reçus sont nettoyés et ne peuvent pas sortir du dossier de réception. Tous types de fichiers, tailles > 4 Go.
@@ -39,6 +42,7 @@ Un fichier de 50 Go met le même temps pour 2 postes que pour 30 : il n'est envo
 - Fichiers transmis marqués d'une coche verte, ligne grisée ; liste des postes compacte avec pastille de couleur et état écrit en clair.
 - Choix de la carte réseau (utile avec VirtualBox/VPN/Hyper-V), règle de pare-feu en un clic, vérification de l'espace disque.
 - Réglages mémorisés (`%APPDATA%\UdpcastGui`).
+- Nom du poste : celui de Windows, ou la variable d'environnement `UDPCAST_NOM_POSTE` si elle est définie (démonstrations, plusieurs clients sur un PC de test).
 
 ## Compiler (sur un PC Windows)
 
@@ -107,6 +111,8 @@ UDPCAST_BIN=... dotnet run --project tests/Udpcast.Banc -- 1 profil=Maximal coeu
 dotnet run --project tests/Udpcast.Banc -- mesure <fichier>   (débit de chaque profil de compression sur ce PC)
 UDPCAST_BIN=... dotnet run --project tests/Udpcast.Banc -- 1 arbo gzip   (dossier avec arborescence)
 dotnet run --project tests/Udpcast.Banc -- chemins                       (chemins hostiles)
+dotnet run --project tests/Udpcast.Banc -- rejeu                         (annonces copiées, anciennes ou rejouées)
+dotnet run --project tests/Udpcast.Banc -- demo salle-b12 600            (salle simulée PC-02…PC-12 pour un serveur ouvert sur ce PC)
 UDPCAST_BIN=... dotnet run --project tests/Udpcast.Banc -- 1 deux     (2e diffusion programmée : tout est déjà présent)
 ```
 

@@ -50,6 +50,13 @@ public sealed record InterfaceReseau(string Nom, string Description, IPAddress I
 
 public static class OutilsReseau
 {
+    /// <summary>
+    /// Nom de ce poste tel que l'affichent le serveur et les postes : celui de Windows, ou la variable
+    /// d'environnement UDPCAST_NOM_POSTE si elle est définie (démonstrations, captures, plusieurs postes sur un PC).
+    /// </summary>
+    public static string NomPoste =>
+        Environment.GetEnvironmentVariable("UDPCAST_NOM_POSTE") is { Length: > 0 } nom ? nom.Trim() : Environment.MachineName;
+
     /// <summary>Dates et nombres toujours affichés à la française, quelle que soit la langue de Windows.</summary>
     public static readonly System.Globalization.CultureInfo Fr = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
 

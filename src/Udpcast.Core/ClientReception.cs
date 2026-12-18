@@ -31,7 +31,7 @@ public sealed class ClientReception : Observable, IDisposable
     public event Action<string>? Journal;
 
     /// <summary>Nom du poste envoyé au serveur (modifiable pour les tests).</summary>
-    public string NomPoste { get; set; } = Environment.MachineName;
+    public string NomPoste { get; set; } = OutilsReseau.NomPoste;
 
     // ----- Réglages -----
 
