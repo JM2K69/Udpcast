@@ -1,0 +1,105 @@
+# Documentation d'Udpcast GUI, en français : https://jm2k69.github.io/Udpcast/fr/
+# La version anglaise est zensical.toml ; les deux sont construites par .github/workflows/docs.yml.
+
+[project]
+site_name = "Udpcast GUI"
+site_description = "Envoyer ISO, VHDX et autres fichiers à toute une salle informatique en une seule fois, en multicast : deux applications Windows construites autour d'udpcast."
+site_author = "JM2K69"
+site_url = "https://jm2k69.github.io/Udpcast/fr/"
+copyright = "&copy; JM2K69"
+repo_url = "https://github.com/JM2K69/Udpcast"
+repo_name = "JM2K69/Udpcast"
+edit_uri = "edit/main/docs/fr/"
+docs_dir = "docs/fr"
+site_dir = "site/fr"
+
+nav = [
+  { "Accueil" = "index.md" },
+  { "Prise en main" = [
+    "getting-started/installation.md",
+    "getting-started/first-broadcast.md",
+  ] },
+  { "Guide" = [
+    "guide/server.md",
+    "guide/client.md",
+    "guide/groups.md",
+    "guide/scheduling.md",
+    "guide/reports.md",
+  ] },
+  { "Technique" = [
+    "technical/how-it-works.md",
+    "technical/troubleshooting.md",
+    "technical/building.md",
+  ] },
+]
+
+# Un clic sur une capture d'écran l'ouvre en plein écran (GLightbox, inclus dans Zensical).
+[project.plugins.glightbox]
+
+# Les auteurs de chaque page, lus dans l'historique de git : .github/workflows/docs.yml récupère tout
+# l'historique. Le nom seul (sinon le thème le lie à l'adresse e-mail des commits).
+[project.plugins.git-authors]
+show_email_address = false
+
+# La date de la dernière modification de chaque page et de sa création, lues dans l'historique de git.
+[project.plugins.git-revision-date-localized]
+type = "date"
+locale = "fr"
+timezone = "Europe/Paris"
+enable_creation_date = true
+
+[project.extra]
+alternate = [
+  { name = "English", link = "https://jm2k69.github.io/Udpcast/en/", lang = "en" },
+  { name = "Français", link = "https://jm2k69.github.io/Udpcast/fr/", lang = "fr" },
+]
+
+[project.theme]
+logo = "assets/logo/serveur.png"
+favicon = "assets/logo/serveur.png"
+language = "fr"
+features = [
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "blue"
+accent = "green"
+toggle.icon = "lucide/sun"
+toggle.name = "Passer en mode sombre"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "blue"
+accent = "green"
+toggle.icon = "lucide/moon"
+toggle.name = "Passer en mode clair"
+
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.attr_list]
+[project.markdown_extensions.md_in_html]
+[project.markdown_extensions.tables]
+[project.markdown_extensions.footnotes]
+[project.markdown_extensions.toc]
+permalink = true
+[project.markdown_extensions.pymdownx.details]
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+[project.markdown_extensions.pymdownx.inlinehilite]
+[project.markdown_extensions.pymdownx.keys]
+[project.markdown_extensions.pymdownx.superfences]
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true

@@ -6,3 +6,10 @@ publish/
 
 # Archives de version (à publier comme Releases GitHub)
 *.zip
+
+# Documentation : site construit et copies des assets faites à la construction ;
+# les rapports d'audit restent locaux (chemins et noms de poste)
+site/
+docs/en/assets/
+docs/fr/assets/
+docs/audit-*.md

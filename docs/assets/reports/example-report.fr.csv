@@ -1,0 +1,18 @@
+﻿Type;Groupe;Nom;IP;Taille réelle (octets);Envoyé sur le réseau (octets);Gain compression (%);Résultat;Détail;Début;Fin;Durée (s);Débit moyen (Mo/s);SHA-256
+Diffusion;;;;16966222644;16966222644;;Terminée;;18/12/2026 11:35:01;18/12/2026 11:40:17;315;;
+Fichier;0;Windows11_24H2_Education_x64_FR.iso;;6335076762;6335076762;;OK;;11:35:24;11:36:35;71;84,6;85BE8AD274F97262346618C97DE9DECEE71F7D77FAA9AC1D1236F6FF1B69652F
+Fichier;0;ubuntu-24.04.1-desktop-amd64.iso;;6120328397;6120328397;;OK;;11:36:59;11:38:07;67;86,1;B15691265D7B107E5B171EDA9D0ECF2A2010178042C79D249FAED0D6BDC13581
+Fichier;0;VM-TP-Reseau/Virtual Machines/3F6A1C2E-8B4D-4E71-9C0A-5D2B7E9F1A34.vmcx;;53248;53248;;OK;;11:38:31;11:38:31;0;;5FD0979FBBECBDE4E4C00555C04C739C9769B18923009BC715C012201AFEAA13
+Fichier;0;VM-TP-Reseau/Virtual Machines/3F6A1C2E-8B4D-4E71-9C0A-5D2B7E9F1A34.vmgs;;1048576;1048576;;OK;;11:38:54;11:38:54;0;;30E14955EBF1352266DC2FF8067E68104607E750ABB9D3B36582B8AF909FCB58
+Fichier;0;VM-TP-Reseau/Virtual Hard Disks/VM-TP-Reseau.vhdx;;4509715661;4509715661;;OK;;11:39:19;11:40:14;55;77,4;1E5C6FF0F4F45A399A039633FB1523B211277FA78B71B28B8D28E91A6F06FAE7
+Poste;0;PC-01;172.31.0.254;;;;OK;prêt — lent : 28 attente(s) de l'émetteur;;;;;
+Poste;0;PC-02;127.0.0.12;;;;OK;terminé;;;;;
+Poste;0;PC-03;127.0.0.13;;;;OK;terminé;;;;;
+Poste;0;PC-04;127.0.0.14;;;;OK;terminé;;;;;
+Poste;0;PC-05;127.0.0.15;;;;OK;terminé;;;;;
+Poste;0;PC-06;127.0.0.16;;;;Non concerné;en pause;;;;;
+Poste;0;PC-07;127.0.0.17;;;;OK;terminé;;;;;
+Poste;0;PC-08;127.0.0.18;;;;OK;terminé;;;;;
+Poste;0;PC-09;127.0.0.19;;;;Non concerné;erreur : espace disque insuffisant;;;;;
+Poste;0;PC-10;127.0.0.20;;;;OK;terminé;;;;;
+Poste;0;PC-11;127.0.0.21;;;;OK;terminé;;;;;
